@@ -15,7 +15,7 @@ npm install
 
 ### 3. Create environment variables
 
-Create a `.env.local` file in the root of the project:
+Copy `.env.example` to `.env.local` in the root of the project and fill in the shared Supabase project's values:
 
 ```env
 NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
@@ -201,6 +201,8 @@ checks below pass.
    than 24 hours to verify safe abandoned-upload cleanup. Leave the flag unset
    or `false` to keep saving disabled.
 
+Use the publishable key, never a service-role or secret key. Without these values the site renders with account forms disabled. Restart the dev server after changing them.
+
 
 ### 4. Run the development server
 
@@ -214,9 +216,9 @@ Open:
 http://localhost:3000
 ```
 
-### 5. Before starting work
+### 5. Before starting new work
 
-Update your local `main` branch:
+Keep current feature work on its branch. For a new task, after saving or committing existing changes, update your local `main` branch:
 
 ```bash
 git checkout main

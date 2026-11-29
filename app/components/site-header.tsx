@@ -20,6 +20,10 @@ const getServerHydrationSnapshot = () => false;
 export function SiteHeader() {
   const { user, loading, loggingOut, logout } = useBidderAuth();
   const pathname = usePathname();
+  const fullName = typeof user?.user_metadata.full_name === "string"
+    ? user.user_metadata.full_name.trim()
+    : "";
+  const accountName = fullName || user?.email || "Bidder";
   const isHydrated = useSyncExternalStore(
     subscribeToHydration,
     getClientHydrationSnapshot,
@@ -115,6 +119,10 @@ export function SiteHeader() {
                   </Link>
                 </>
               )}
+              <span className="nav-identity" title={user.email}>
+                <span className="nav-identity-label">Signed in as</span>
+                <span className="nav-identity-name">{accountName}</span>
+              </span>
               <button
                 type="button"
                 className="nav-link nav-button"
