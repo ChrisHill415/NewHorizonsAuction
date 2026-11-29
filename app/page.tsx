@@ -1,5 +1,7 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
+import { normalizeSupabaseUrl } from "@/supabase-url";
+import { catalogItemPhotoUrl } from "@/item-photos";
 
 type Item = {
   id: string;
@@ -21,33 +23,38 @@ async function getItems(): Promise<Item[]> {
     throw new Error("Missing Supabase environment variables.");
   }
 
-  const res = await fetch(
-    `${url}/rest/v1/items?select=*&status=eq.published&order=created_at.desc`,
+  const response = await fetch(
+    `${normalizeSupabaseUrl(url)}/rest/v1/items?select=*&status=eq.published&order=created_at.desc`,
     {
       headers: { apikey: key },
       cache: "no-store",
-    }
+    },
   );
-  if (!res.ok) {
-    const detail = await res.text();
-    throw new Error(`Supabase request failed (${res.status}): ${detail}`);
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(
+      `Supabase request failed (${response.status}): ${detail}`,
+    );
   }
-  return res.json();
+  return response.json();
 }
 
-const money = (n: number) =>
-  Number(n).toLocaleString("en-US", { style: "currency", currency: "USD" });
+const money = (amount: number) =>
+  amount.toLocaleString("en-US", { style: "currency", currency: "USD" });
 
 function ItemCard({ item }: { item: Item }) {
-  const photo = Array.isArray(item.image_urls) ? item.image_urls[0] : undefined;
+  const photo = Array.isArray(item.image_urls)
+    ? item.image_urls[0]
+    : undefined;
+  const photoUrl = photo ? catalogItemPhotoUrl(photo) : undefined;
 
   return (
     <article className="flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white">
       <div className="aspect-[4/3] w-full bg-slate-200">
-        {photo ? (
+        {photoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={photo}
+            src={photoUrl}
             alt={item.title}
             className="h-full w-full object-cover"
           />
@@ -109,7 +116,7 @@ function ItemCard({ item }: { item: Item }) {
 }
 
 async function ItemGrid() {
-  await connection(); // fetch fresh data on every request
+  await connection();
   const items = await getItems();
 
   if (items.length === 0) {
@@ -137,9 +144,9 @@ async function ItemGrid() {
 function GridSkeleton() {
   return (
     <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-      {Array.from({ length: 3 }).map((_, i) => (
+      {Array.from({ length: 3 }).map((_, index) => (
         <div
-          key={i}
+          key={index}
           className="h-80 animate-pulse rounded-lg border border-slate-200 bg-white"
         />
       ))}
