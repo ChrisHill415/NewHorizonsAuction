@@ -17,6 +17,9 @@ create function auth.uid() returns uuid language sql stable as $$
   select (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid
 $$;
 
+create table public.approved_admins (user_id uuid primary key references auth.users(id));
+alter table public.approved_admins enable row level security;
+
 create table public.items (
   id uuid primary key,
   status text,

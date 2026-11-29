@@ -32,7 +32,7 @@ fi
 touch "$test_dir/auction-test-cluster"
 
 db=(psql -X -h "$test_dir" -p 55432 -v ON_ERROR_STOP=1 -P pager=off)
-for name in auction_amounts auction_proxy auction_lifecycle; do
+for name in auction_amounts auction_proxy auction_lifecycle auction_reset; do
   "${db[@]}" -d postgres -q -c "create database $name"
 done
 
@@ -45,8 +45,10 @@ fi
 "${db[@]}" -d auction_proxy -q -f "$test_files/auction_upgrade.sql"
 "${db[@]}" -d auction_lifecycle -q -v with_lifecycle=1 -f "$test_files/proxy_bidding.sql"
 "${db[@]}" -d auction_lifecycle -q -f "$test_files/auction_lifecycle.sql"
+"${db[@]}" -d auction_reset -q -f "$test_files/auction_reset.sql"
 "${db[@]}" -d auction_lifecycle -q -o /dev/null -f "$test_files/../ops/auction-preflight.sql"
 echo 'PASS: Read-only preflight SQL executed on the local schema'
 if [[ "$mode" == all ]]; then
+  python3 -B "$test_files/auction_reset_concurrency.py" "$test_dir"
   python3 "$test_files/auction_load.py" "$test_dir" "$@"
 fi

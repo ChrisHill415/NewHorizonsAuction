@@ -24,7 +24,7 @@ def bid_sql(item, bidder, amount):
 
 
 class LocalDatabase:
-    def __init__(self, socket):
+    def __init__(self, socket, database='auction_lifecycle'):
         socket = socket.resolve()
         if (socket.parent != Path('/tmp').resolve()
                 or not socket.name.startswith('newhorizons-auction.')
@@ -33,7 +33,7 @@ class LocalDatabase:
             raise SystemExit('Run through supabase/tests/run_local_tests.sh')
         self.command = [
             'psql', '-XqAt', '-h', str(socket), '-p', '55432', '-U', 'auction_test',
-            '-d', 'auction_lifecycle', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose',
+            '-d', database, '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose',
         ]
         self.env = {key: value for key, value in os.environ.items() if not key.startswith('PG')}
         self.env['PGOPTIONS'] = '-c statement_timeout=20000 -c lock_timeout=15000'

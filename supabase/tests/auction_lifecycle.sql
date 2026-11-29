@@ -186,11 +186,11 @@ begin
   end if;
   if (select count(*) from auction_internal.notification_events where event_type = 'winner') <> 2 or exists (
     select 1 from auction_internal.notification_events as event
-    left join auction_internal.results as result using (item_id)
+    left join auction_internal.results as result using (auction_id, item_id)
     where event.event_type = 'winner' and (
       event.recipient_id is distinct from result.winning_bidder_id
       or event.public_price is distinct from result.final_price
-      or event.event_key <> 'winner:' || event.item_id
+      or event.event_key <> 'winner:' || event.auction_id || ':' || event.item_id
     )
   ) then
     raise exception 'Duplicate or incorrect winner events';

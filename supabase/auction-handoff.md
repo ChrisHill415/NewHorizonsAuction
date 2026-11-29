@@ -2,25 +2,21 @@
 
 ## Group chat draft
 
-> The bidding schema now has `items` for listings, `bids` for the public leader and price, and `bidder_max_bids` for each bidder's private maximum. The lifecycle adds one global schedule and private results and notification events. Anum can use `place_bid`, `get_bid_price`, and `get_auction_window`. Chris can use the private participation records for My Bids through a caller-scoped endpoint. Jennifer's results can use the final public price as the payment amount. Proxy, closed-auction, and concurrency checks passed locally. Shared rollout, scheduler activation, and Vercel verification are pending.
+> The site has one auction schedule and reuses the same listings. After results are finalized, an approved admin can confirm a reset and enter the next dates. Bids, maxima, awards, and outbox events remain associated with their original auction for reconciliation. Anum can use `get_bid_history` to display public price changes and timestamps. Both local load profiles passed, and the end-to-end SQL test verified two auctions on the same listing with separate winners and prices. Jennifer's admin UI and payment integration and Chris's email worker can use the auction ID to match old awards and events.
 
 ## GitHub PR draft
 
 **Title**
 
-Enforce auction timing and finalize proxy bidding results
+Add reusable auction reset and public bid history
 
 **Description**
 
-- Include the existing manual bidding and proxy migrations as the repository baseline. Add two lifecycle migrations for a global schedule, database-side deadline checks, private results, and durable notification events.
-- Preserve the existing bid and price RPC contracts. Expose a public schedule RPC. Close idempotently, using ranked maxima to select winners and the recorded public price for payment.
-- Add a disposable PostgreSQL runner and tests for proxy compatibility, upgrade from the old schema, lock-delayed bids, simultaneous finalizers, notification events, and API-role access. Add a separate, opt-in Supabase Cron setup and deployment preflight.
-- PostgreSQL 17.12 passed the original amount checks, both 15-case proxy runs, the original two-session test, and the lifecycle suite. The 24-client and 32-client profiles exercised 320 and 640 timed attempts respectively, each followed by a deadline race. Lint and TypeScript checks passed.
-- Shared release review needs the approved dates, Jennifer's schedule and roster confirmation, privileged schema and cleanup checks, and separate scheduler approval. The Vercel preview needs Anum's integration. Chris's worker and My Bids access remain follow-up work.
-
-I learned how PostgreSQL wall-clock checks behave after row and foreign-key lock waits.
-
-I learned how to make proxy results and notification events commit atomically.
+- Keep the previously deployed bidding and proxy migrations intact. Revise the two pending lifecycle migrations to enforce one schedule, finalize results and events atomically, and let approved admins reset only a confirmed finalized auction.
+- Preserve users, admin memberships, and listings. Retain each auction's bids, private maxima, results, and outbox entries under its original auction ID. Keep payment references valid and leave external ledgers intact.
+- Keep the existing bid and price RPC signatures. Add the current auction ID to the public window and add `get_bid_history` for published listings, with amounts and timestamps only and one entry per public price.
+- PostgreSQL 17.12 passed original amount, proxy, concurrency, upgrade, lifecycle, and access checks. Added tests cover authorization, invalid confirmation and dates, rollback, concurrent resets, bids waiting across reset, pending events, payment references, and a second auction with a new winner. The 24-client and 32-client profiles passed 320 and 640 timed attempts respectively, plus deadline races. Lint and TypeScript checks passed.
+- Before rollout, verify the shared approved-admin membership key, reconcile award and payment references with Jennifer, and agree on pending notification handling with Chris. The admin reset UI and Anum's bid history UI need integration. Shared staging, production migration, and Cron activation are pending.
 
 **Repository workflow**
 
@@ -42,7 +38,11 @@ The current branch is `feature/bidding-functionality`. Its `origin` is `ChrisHil
 - [x] Produce and test durable outbid/winner events and document the My Bids and email contracts.
 - [x] Prepare Supabase Cron configuration and rollout/recovery steps.
 - [x] Complete isolated local load testing for ties, contention, simultaneous raises, and deadline races.
+- [x] Implement and test finalized-auction reset with typed confirmation, configurable dates, preserved records, and a second auction on the same catalog.
+- [x] Add and document anonymized public history for Anum. Verify that private maximum raises and unpublished items produce no additional visible history.
+- [x] Review Jennifer's local admin draft and document the reset, award, and payment contracts.
 - [ ] Confirm auction dates, canonical settings, publication/withdrawal policy, and payment integration with Jennifer.
+- [ ] Verify shared admin membership ownership and write controls. Wire the approved reset flow and bid history into the frontend.
 - [ ] Obtain shared rollout and separate Cron approvals. Rehearse in staging, deploy, and verify the Data API and job history.
 - [ ] Agree on delivery, email preferences, and authorized My Bids access with Chris. Test the worker against a fake provider before enabling delivery.
 - [ ] Run the December 1 joint load test on an approved target. Verify the shared frontend and end-to-end demo flow before December 4.
