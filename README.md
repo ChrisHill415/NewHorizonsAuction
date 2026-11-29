@@ -27,6 +27,35 @@ Use the project URL (not its `/rest/v1` endpoint) and publishable key from
 Supabase project settings. The app normalizes an existing URL ending in
 `/rest/v1` for compatibility.
 
+### 4. Run the development server
+
+```bash
+npm run dev
+```
+
+Open:
+
+```text
+http://localhost:3000
+```
+
+### 5. Before starting new work
+
+Keep current feature work on its branch. For a new task, after saving or committing existing changes, update your local `main` branch:
+
+```bash
+git checkout main
+git pull origin main
+```
+
+Then create a new branch:
+
+```bash
+git checkout -b feature/your-feature-name
+```
+
+## Keeping if needed:
+
 ## Admin item management setup
 
 Saving at `/admin/items` and `/admin/items/new` stays disabled unless the
@@ -204,29 +233,3 @@ checks below pass.
 Use the publishable key, never a service-role or secret key. Without these values the site renders with account forms disabled. Restart the dev server after changing them.
 
 
-### 4. Run the development server
-
-```bash
-npm run dev
-```
-
-Open:
-
-```text
-http://localhost:3000
-```
-
-### 5. Before starting new work
-
-Keep current feature work on its branch. For a new task, after saving or committing existing changes, update your local `main` branch:
-
-```bash
-git checkout main
-git pull origin main
-```
-
-Then create a new branch:
-
-```bash
-git checkout -b feature/your-feature-name
-```
