@@ -1,5 +1,44 @@
 @import "tailwindcss";
 
+/* Auction and organizer controls are scoped away from the account forms. */
+.auction-shell { max-width: 1200px; margin: 0 auto; padding: 40px 24px 72px; color: #14213d; }
+.auction-shell h1 { font-size: clamp(26px, 4vw, 36px); font-weight: 700; margin: 0 0 12px; }
+.auction-shell h2 { font-size: 23px; font-weight: 650; margin: 8px 0 16px; }
+.auction-shell h3 { font-size: 19px; font-weight: 650; margin: 0; }
+.auction-shell p { line-height: 1.65; margin: 0 0 12px; overflow-wrap: anywhere; }
+.auction-shell > p { margin-bottom: 24px; }
+.auction-shell a:not(.auction-button) { text-underline-offset: 3px; text-decoration: underline; }
+.auction-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 24px; }
+.auction-detail { max-width: 720px; margin: 24px auto; }
+.auction-card { border: 1px solid #d8e1e8; border-radius: 12px; background: #fff; overflow: hidden; min-width: 0; }
+.auction-card-body { display: flex; flex-direction: column; gap: 10px; padding: 24px; }
+.auction-card-body p { margin: 0; }
+.catalog-item-photo { display: block; width: 100%; aspect-ratio: 4/3; object-fit: cover; }
+.auction-description { white-space: pre-wrap; }
+.auction-button { display: inline-flex; justify-content: center; align-items: center; min-height: 44px; gap: 8px; padding: 11px 18px; border: 1px solid #0f766e; background: #0f766e; color: #fff; border-radius: 7px; font-weight: 600; text-decoration: none; cursor: pointer; line-height: 1.4; text-align: center; }
+.auction-button.secondary { background: white; color: #0f5c57; }
+.auction-form { display: grid; gap: 12px; }
+.auction-form label { display: grid; gap: 7px; font-weight: 600; font-size: 14px; }
+.auction-form input, .auction-form textarea, .auction-form select { display: block; width: 100%; min-height: 44px; padding: 10px 12px; background: white; border: 1px solid #94a3b8; border-radius: 6px; color: #14213d; font: inherit; min-width: 0; }
+.auction-form fieldset { display: grid; gap: 16px; border: 0; padding: 0; min-width: 0; }
+.auction-alert, .auction-success { padding: 14px; border-radius: 6px; background: #fff4ee; color: #853921; border: 1px solid #efc9b8; }
+.auction-success { background: #edf8f1; color: #205b3b; border-color: #b9dcc8; }
+.auction-alert button, .admin-table-scroll button { text-decoration: underline; cursor: pointer; min-height: 44px; }
+.admin-health, .admin-editor { padding: 24px; background: #f0f5f8; border: 1px solid #d8e1e8; border-radius: 10px; margin-bottom: 24px; }
+.admin-health .auction-button { margin-bottom: 12px; }
+.admin-tabs { display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid #d8e1e8; padding: 0 0 16px; margin: 28px 0; }
+.admin-tabs button { padding: 12px 16px; border-radius: 6px; border: 1px solid #bccbd5; cursor: pointer; }
+.admin-tabs button[aria-current] { background: #14213d; color: white; }
+.admin-section-heading, .admin-actions { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 20px; }
+.admin-editor { max-width: 760px; }
+.admin-table-scroll { overflow: auto; max-width: 100%; }
+.admin-table-scroll table { width: 100%; border-collapse: collapse; text-align: left; }
+.admin-table-scroll th, .admin-table-scroll td { padding: 14px 12px; border-bottom: 1px solid #d8e1e8; vertical-align: top; min-width: 140px; overflow-wrap: anywhere; }
+.admin-help { max-width: 760px; }
+.admin-help ol { padding-left: 24px; list-style: decimal; }
+.admin-help li { padding: 8px; line-height: 1.7; }
+.auction-shell summary { cursor: pointer; padding: 12px 0; text-decoration: underline; }
+
 :root {
   --background: #fff;
   --foreground: #252525;

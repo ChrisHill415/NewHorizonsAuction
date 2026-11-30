@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from 'react';
 import "./globals.css";
 import { BidderAuthProvider } from "./components/bidder-auth-provider";
 import { SiteHeader } from "./components/site-header";
@@ -15,8 +16,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body>
         <BidderAuthProvider>
           <a href="#main-content" className="skip-link">Skip to content</a>
-          <SiteHeader />
-          <AuthFeedback />
+          <Suspense fallback={<header className="site-header"><div className="site-header-inner">New Horizons Auction</div></header>}><SiteHeader /></Suspense>
+          <Suspense fallback={null}><AuthFeedback /></Suspense>
           <div id="main-content">{children}</div>
         </BidderAuthProvider>
       </body>

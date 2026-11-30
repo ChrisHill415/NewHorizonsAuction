@@ -45,7 +45,7 @@ export function BidderAccount({ mode }: { mode: Mode }) {
 
   // Includes restored sessions and returning email-confirmation links.
   useEffect(() => {
-    if (!loading && user && !passwordFlow) router.replace("/");
+    if (!loading && user && !passwordFlow) router.replace(accountDestination());
   }, [loading, user, router, passwordFlow]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -81,7 +81,7 @@ export function BidderAccount({ mode }: { mode: Mode }) {
         setPassword("");
         setConfirmation("");
         setAuthNotice({ kind: "success", text: "Your password has been updated. You’re signed in." });
-        router.replace("/");
+        router.replace(accountDestination());
         return;
       }
       const credentials = { email: email.trim(), password };
@@ -105,7 +105,7 @@ export function BidderAccount({ mode }: { mode: Mode }) {
           ? "Your bidder account is ready. You’re signed in."
           : "Check your inbox for an email confirmation link before signing in to bid. You can browse the catalog while you wait. If you already have an account, sign in instead." });
       }
-      router.replace("/");
+      router.replace(accountDestination());
     } catch {
       setNotice({ kind: "error", text: "We couldn’t connect. Check your connection and try again." });
     } finally {
@@ -171,4 +171,11 @@ export function BidderAccount({ mode }: { mode: Mode }) {
       <p className="card-footnote">A community coming together, one bid at a time.</p>
     </section>
   );
+}
+
+// Only accept known local destinations. Email links can resume after sign-in
+// without allowing an external URL to become an authentication redirect.
+function accountDestination() {
+  const next = new URLSearchParams(window.location.search).get('next') ?? '';
+  return /^\/(?:admin|bids|orders(?:\/[0-9a-f-]{36})?|items\/[0-9a-f-]{36})$/i.test(next) ? next : '/';
 }

@@ -2,12 +2,23 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from 'react';
+import { requestApi } from '@/lib/client-api';
 import { AuctionWordmark } from "./auction-wordmark";
 import { useBidderAuth } from "./bidder-auth-provider";
 
 export function SiteHeader() {
   const { user, loading, loggingOut, logout } = useBidderAuth();
   const pathname = usePathname();
+  const [adminAccount, setAdminAccount] = useState<typeof user>(null);
+  useEffect(() => {
+    if (!user || loading) return;
+    let active = true;
+    void requestApi<{ isAdmin: boolean }>('/api/account', { authenticated: true })
+      .then(result => { if (active) setAdminAccount(result.isAdmin ? user : null); })
+      .catch(() => { if (active) setAdminAccount(null); });
+    return () => { active = false; };
+  }, [user, loading, pathname]);
   const fullName = typeof user?.user_metadata.full_name === "string"
     ? user.user_metadata.full_name.trim()
     : "";
@@ -22,6 +33,8 @@ export function SiteHeader() {
           <Link href="/" className="nav-link" aria-current={pathname === "/" ? "page" : undefined}>Catalog</Link>
           {loading ? <span className="nav-status">Checking session…</span> : user ? (
             <>
+              <Link href="/bids" className="nav-link" aria-current={pathname === '/bids' ? 'page' : undefined}>My bids</Link>
+              {adminAccount === user && <Link href="/admin" className="nav-link" aria-current={pathname === '/admin' ? 'page' : undefined}>Manage auction</Link>}
               <span className="nav-identity" title={user.email}>
                 <span className="nav-identity-label">Signed in as</span>
                 <span className="nav-identity-name">{accountName}</span>

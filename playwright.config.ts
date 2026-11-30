@@ -2,6 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./tests",
+  testMatch: '**/*.spec.ts',
   fullyParallel: true,
   use: {
     baseURL: "http://127.0.0.1:3100",
@@ -16,6 +17,10 @@ export default defineConfig({
       // Deliberately fictitious. All Auth HTTP calls are intercepted by tests.
       NEXT_PUBLIC_SUPABASE_URL: "https://bidder-auth-test.supabase.co",
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "test-publishable-key",
+      SUPABASE_SERVICE_ROLE_KEY: '',
+      RESEND_API_KEY: '',
+      RESEND_WEBHOOK_SECRET: '',
+      CRON_SECRET: '',
     },
   },
 });
