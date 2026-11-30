@@ -233,3 +233,23 @@ checks below pass.
 Use the publishable key, never a service-role or secret key. Without these values the site renders with account forms disabled. Restart the dev server after changing them.
 
 
+
+## Resend notifications and bid history
+
+See [the Resend setup guide](docs/resend-setup.md) and
+[the organizer operating guide](docs/auction-operator-guide.md).
+The public catalog and existing `/admin/items` flow remain as implemented on main.
+The notification workflow uses separate `auction_*` tables and `/admin` controls;
+its item-write API is `/api/admin/auction-items`. `/bids` shows bids from those
+separate auction tables. It does not currently combine the existing proxy-bidding
+ledger with that history or send notifications for the existing bidding RPCs.
+The new migration does not alter existing item/bid tables. Review this integration
+boundary before enabling the notification workflow for a public auction.
+
+Payment processing remains deferred. Local private keys belong in `.env.local`;
+production requires server secrets, Supabase SMTP, a verified sender domain,
+and the scheduler/webhook configuration described in the setup guide.
+
+Validation: `npm run lint`, `npm run build`, `npm run test:server`, and
+`npm run test:e2e`. Tests use local fixtures; do not run database fixture/reset
+scripts against a shared or production Supabase project.

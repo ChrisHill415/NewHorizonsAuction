@@ -1,0 +1,186 @@
+import { afterEach, beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { GET as cron } from '../../app/api/cron/auction/route';
+import { GET as admin } from '../../app/api/admin/route';
+import { GET as orders } from '../../app/api/orders/route';
+import { GET as account } from '../../app/api/account/route';
+import { GET as bidHistory } from '../../app/api/bids/route';
+import { POST as bid } from '../../app/api/items/[id]/bid/route';
+import { POST as webhook } from '../../app/api/webhooks/resend/route';
+import { runAuctionWorker } from '../../lib/server/worker';
+
+const userId = 'a1111111-1111-4111-8111-111111111111';
+const itemId = 'd4444444-4444-4444-8444-444444444444';
+const jobId = 'e5555555-5555-4555-8555-555555555555';
+const signatureSecret = Buffer.from('local-webhook-signature-testing-key').toString('base64');
+const env = { ...process.env };
+const originalFetch = globalThis.fetch;
+type Call = { url: URL; init: RequestInit };
+let calls: Call[];
+let respond: (call: Call) => Response;
+const json = (data: unknown, status = 200) => Response.json(data, { status });
+
+beforeEach(() => {
+  Object.assign(process.env, {
+    NEXT_PUBLIC_SUPABASE_URL: 'https://db.example.com', SUPABASE_SERVICE_ROLE_KEY: 'test-server-key',
+    SITE_URL: 'https://auction.example.com', EMAIL_FROM: 'Auction <auction@example.com>', EMAIL_REPLY_TO: 'help@example.com',
+    RESEND_API_KEY: 're_test_only', CRON_SECRET: 'test-cron-secret', RESEND_WEBHOOK_SECRET: `whsec_${signatureSecret}`,
+  });
+  calls = [];
+  respond = () => { throw new Error('Unexpected network request'); };
+  globalThis.fetch = async (input, options) => {
+    const call = { url: new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url), init: options ?? {} };
+    calls.push(call); return respond(call);
+  };
+});
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  for (const name of Object.keys(process.env)) if (!(name in env)) delete process.env[name];
+  Object.assign(process.env, env);
+});
+
+const userResponse = () => json({ id: userId, aud: 'authenticated', role: 'authenticated', email: 'bidder@example.com', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' });
+const authed = (url: string, data?: unknown) => new Request(`https://auction.example.com${url}`, {
+  method: data ? 'POST' : 'GET', headers: { Authorization: 'Bearer test-access-token', 'Content-Type': 'application/json' },
+  ...(data ? { body: JSON.stringify(data) } : {}),
+});
+
+test('cron and organizer APIs reject unauthorized requests before doing work', async () => {
+  assert.equal((await cron(new Request('https://auction.example.com/api/cron/auction'))).status, 401);
+  assert.equal((await admin(new Request('https://auction.example.com/api/admin'))).status, 401);
+  assert.equal(calls.length, 0);
+  respond = call => call.url.pathname.endsWith('/user') ? userResponse() : json(null);
+  assert.equal((await admin(authed('/api/admin'))).status, 403);
+});
+
+test('orders are filtered by the verified user, and bidder identity cannot be supplied by a browser', async () => {
+  respond = call => {
+    if (call.url.pathname.endsWith('/user')) return userResponse();
+    if (call.url.pathname.endsWith('/auction_orders')) {
+      assert.equal(call.url.searchParams.get('bidder_id'), `eq.${userId}`);
+      return json([]);
+    }
+    if (call.url.pathname.endsWith('/auction_place_bid')) {
+      const input = JSON.parse(String(call.init.body));
+      assert.equal(input.p_bidder_id, userId);
+      assert.equal(input.p_amount, 5000);
+      return json(jobId);
+    }
+    throw new Error('Unexpected request');
+  };
+  assert.equal((await orders(authed('/api/orders'))).status, 200);
+  const result = await bid(authed(`/api/items/${itemId}/bid`, { amount: 5000, bidder_id: 'attacker', requestId: jobId }), { params: Promise.resolve({ id: itemId }) });
+  assert.equal(result.status, 200);
+});
+
+test('account membership uses the verified user and fails closed when membership cannot be read', async () => {
+  let member = false;
+  let failed = false;
+  respond = call => {
+    if (call.url.pathname.endsWith('/user')) return userResponse();
+    assert.equal(call.url.pathname, '/rest/v1/auction_admins');
+    assert.equal(call.url.searchParams.get('user_id'), `eq.${userId}`);
+    return failed ? json({ message: 'unavailable' }, 400) : json(member ? { user_id: userId } : null);
+  };
+  assert.deepEqual(await (await account(authed('/api/account'))).json(), { isAdmin: false });
+  member = true;
+  assert.deepEqual(await (await account(authed('/api/account'))).json(), { isAdmin: true });
+  failed = true;
+  assert.equal((await account(authed('/api/account'))).status, 503);
+});
+
+test('bid history filters by the verified bidder and returns outcomes without other bidder identities', async () => {
+  assert.equal((await bidHistory(new Request('https://auction.example.com/api/bids'))).status, 401);
+  respond = call => {
+    if (call.url.pathname.endsWith('/user')) return userResponse();
+    assert.equal(call.url.searchParams.get('bidder_id'), `eq.${userId}`);
+    if (call.url.pathname.endsWith('/auction_orders')) return json([{ id: jobId, item_id: itemId }]);
+    return json([
+      { id: 'winning-bid', item_id: itemId, amount: 5000, created_at: '2026-01-01T00:00:00Z', auction_items: { title: 'Won item', status: 'closed', current_bid: 5000, current_bidder: userId, closes_at: '2026-01-02T00:00:00Z' } },
+      { id: 'old-bid', item_id: 'other-item', amount: 4000, created_at: '2026-01-01T00:00:00Z', auction_items: { title: 'Open item', status: 'published', current_bid: 6000, current_bidder: 'another-bidder', closes_at: '2099-01-02T00:00:00Z' } },
+    ]);
+  };
+  const response = await bidHistory(authed('/api/bids?bidder_id=another-bidder'));
+  const result = await response.json();
+  assert.equal(result.bids[0].outcome, 'won'); assert.equal(result.bids[0].order_id, jobId);
+  assert.equal(result.bids[1].outcome, 'outbid');
+  assert.equal(JSON.stringify(result).includes('another-bidder'), false);
+  assert.equal(JSON.stringify(result).includes('current_bidder'), false);
+});
+
+test('worker uses the event key for provider deduplication and persists acceptance with the lease token', async () => {
+  let claimed = false;
+  respond = call => {
+    if (call.url.pathname.endsWith('/auction_close_due')) return json(1);
+    if (call.url.pathname.endsWith('/auction_claim_email')) {
+      if (claimed) return json([]);
+      claimed = true;
+      return json([{ id: jobId, event_key: `outbid/${jobId}`, kind: 'outbid', recipient: 'previous@example.com', item_id: itemId, order_id: null, item_title: 'Grooming Kit', amount: 5000, attempts: 1, lock_token: 'lease-token' }]);
+    }
+    if (call.url.hostname === 'api.resend.com') {
+      const headers = new Headers(call.init.headers);
+      assert.equal(headers.get('idempotency-key'), `outbid/${jobId}`);
+      const message = JSON.parse(String(call.init.body));
+      assert.equal(message.to, 'previous@example.com');
+      assert.match(message.text, new RegExp(`/items/${itemId}`));
+      assert.deepEqual(message.tags, [{ name: 'auction_job', value: jobId }]);
+      return json({ id: 'provider-id' });
+    }
+    if (call.url.pathname.endsWith('/auction_email_jobs')) {
+      assert.equal(call.url.searchParams.get('lock_token'), 'eq.lease-token');
+      const update = JSON.parse(String(call.init.body));
+      assert.equal(update.status, 'sent'); assert.equal(update.provider_id, 'provider-id');
+      return new Response(null, { status: 204 });
+    }
+    if (call.url.pathname.endsWith('/auction_worker_runs')) return new Response(null, { status: 201 });
+    throw new Error('Unexpected request');
+  };
+  assert.deepEqual(await runAuctionWorker(), { closed: 1, sent: 1, failed: 0 });
+});
+
+test('provider failure schedules retry instead of losing the notification', async () => {
+  let claimed = false;
+  respond = call => {
+    if (call.url.pathname.endsWith('/auction_close_due')) return json(0);
+    if (call.url.pathname.endsWith('/auction_claim_email')) {
+      if (claimed) return json([]); claimed = true;
+      return json([{ id: jobId, event_key: `winner/${jobId}`, kind: 'winner', recipient: 'winner@example.com', item_id: itemId, order_id: jobId, item_title: 'Grooming Kit', amount: 5000, attempts: 1, lock_token: 'lease' }]);
+    }
+    if (call.url.hostname === 'api.resend.com') return json({ name: 'validation_error', message: 'test rejection' }, 422);
+    if (call.url.pathname.endsWith('/auction_email_jobs')) {
+      const update = JSON.parse(String(call.init.body));
+      assert.equal(update.status, 'pending'); assert.ok(Date.parse(update.available_at) > Date.now());
+      assert.equal(update.lock_token, null); return new Response(null, { status: 204 });
+    }
+    if (call.url.pathname.endsWith('/auction_worker_runs')) return new Response(null, { status: 201 });
+    throw new Error('Unexpected request');
+  };
+  assert.deepEqual(await runAuctionWorker(), { closed: 0, sent: 0, failed: 1 });
+});
+
+function signedEvent(data: unknown) {
+  const payload = JSON.stringify(data);
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const id = 'msg_local_test';
+  const signature = createHmac('sha256', Buffer.from(signatureSecret, 'base64')).update(`${id}.${timestamp}.${payload}`).digest('base64');
+  return new Request('https://auction.example.com/api/webhooks/resend', { method: 'POST', body: payload, headers: { 'svix-id': id, 'svix-timestamp': timestamp, 'svix-signature': `v1,${signature}` } });
+}
+
+test('delivery webhooks require signatures and ignore account emails outside the auction queue', async () => {
+  const bad = await webhook(new Request('https://auction.example.com/api/webhooks/resend', { method: 'POST', body: '{}' }));
+  assert.equal(bad.status, 400);
+  const accountEmail = await webhook(signedEvent({ type: 'email.delivered', created_at: new Date().toISOString(), data: { email_id: 'auth-email' } }));
+  assert.equal(accountEmail.status, 200); assert.equal(calls.length, 0);
+});
+
+test('signed auction delivery updates are recorded and acceptance races request redelivery', async () => {
+  const event = { type: 'email.delivered', created_at: new Date().toISOString(), data: { email_id: 'provider-id', tags: { auction_job: jobId } } };
+  respond = call => {
+    if (call.init.method === 'PATCH') { assert.equal(JSON.parse(String(call.init.body)).delivery_status, 'delivered'); return new Response(null, { status: 204 }); }
+    return json({ id: jobId, delivery_status: 'accepted' });
+  };
+  assert.equal((await webhook(signedEvent(event))).status, 200);
+  respond = () => json(null);
+  assert.equal((await webhook(signedEvent(event))).status, 503);
+});

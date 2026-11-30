@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/supabase";
+import { requestApi } from "@/lib/client-api";
 import { AuctionWordmark } from "./auction-wordmark";
 import { useBidderAuth } from "./bidder-auth-provider";
 
@@ -20,6 +21,15 @@ const getServerHydrationSnapshot = () => false;
 export function SiteHeader() {
   const { user, loading, loggingOut, logout } = useBidderAuth();
   const pathname = usePathname();
+  const [auctionAdmin, setAuctionAdmin] = useState<User | null>(null);
+  useEffect(() => {
+    if (!user || loading) return;
+    let active = true;
+    void requestApi<{ isAdmin: boolean }>('/api/account', { authenticated: true })
+      .then(result => { if (active) setAuctionAdmin(result.isAdmin ? user : null); })
+      .catch(() => { if (active) setAuctionAdmin(null); });
+    return () => { active = false; };
+  }, [user, loading, pathname]);
   const fullName = typeof user?.user_metadata.full_name === "string"
     ? user.user_metadata.full_name.trim()
     : "";
@@ -97,6 +107,8 @@ export function SiteHeader() {
             <span className="nav-status">Checking session…</span>
           ) : user ? (
             <>
+              <Link href="/bids" className="nav-link" aria-current={pathname === '/bids' ? 'page' : undefined}>My bids</Link>
+              {auctionAdmin === user && <Link href="/admin" className="nav-link" aria-current={pathname === '/admin' ? 'page' : undefined}>Manage auction</Link>}
               {isVerifiedAdmin && (
                 <>
                   <Link
@@ -128,6 +140,7 @@ export function SiteHeader() {
                 className="nav-link nav-button"
                 onClick={() => {
                   setMembershipCheck(null);
+                  setAuctionAdmin(null);
                   void logout();
                 }}
                 disabled={loggingOut}
