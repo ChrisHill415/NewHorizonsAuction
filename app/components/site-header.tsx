@@ -138,11 +138,18 @@ export function SiteHeader() {
               <button
                 type="button"
                 className="nav-link nav-button"
-                onClick={() => {
-                  setMembershipCheck(null);
-                  setAuctionAdmin(null);
-                  void logout();
-                }}
+                onClick={async () => {
+                setMembershipCheck(null);
+                setAuctionAdmin(null);
+                await logout();
+
+                const result = await supabase?.auth.getSession();
+
+                if (pathname === "/bids" && !result?.data.session) {
+                window.location.assign("/login");
+  }
+}}
+                
                 disabled={loggingOut}
               >
                 {loggingOut ? "Signing out…" : "Log out"}
