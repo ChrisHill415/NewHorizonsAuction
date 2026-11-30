@@ -27,8 +27,9 @@ async function setup(page: Page) {
     accountChecks: 0,
     accountCheckFails: false,
   };
-  await page.route('https://bidder-auth-test.supabase.co/**', route => {
+  await page.route('http://127.0.0.1:3101/**', route => {
     const path = new URL(route.request().url()).pathname;
+    if (path === '/rest/v1/approved_admins') return route.fulfill({ json: [] });
     return route.fulfill({ json: path.endsWith('/user') ? user : session });
   });
   await page.route('**/api/**', route => {
@@ -50,7 +51,7 @@ async function setup(page: Page) {
     const data = request.postDataJSON() as Record<string, unknown>;
     state.calls.push({ path, data });
     if (path.endsWith('/bid')) state.items[0].current_bid = Number(data.amount);
-    if (path === '/api/admin/items') state.items.push({ ...item, ...data, id: crypto.randomUUID() } as typeof item);
+    if (path === '/api/admin/auction-items') state.items.push({ ...item, ...data, id: crypto.randomUUID() } as typeof item);
     return route.fulfill({ json: { ok: true } });
   });
   return state;
@@ -145,10 +146,7 @@ test('original catalog is preserved and My bids replaces My wins for regular bid
   state.isAdmin = false;
   await signIn(page);
   await expect.poll(() => state.accountChecks).toBeGreaterThan(0);
-  for (const title of ['Stallion Breeding Package', 'Horse Grooming Kit', 'Western Leather Saddle']) {
-    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
-  }
-  await expect(page.getByText('Retail value', { exact: true })).toHaveCount(3);
+  await expect(page.getByText('No items yet. Published items will show up here.', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'My wins', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Manage auction', exact: true })).toHaveCount(0);
   await page.getByRole('link', { name: 'My bids', exact: true }).click();

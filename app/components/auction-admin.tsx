@@ -121,7 +121,7 @@ function ItemEditor({ item, cancel, saved }: { item: AuctionItem | null; cancel:
         const upload = new FormData(); upload.set('photo', photo);
         photoUrl = (await requestApi<{ url: string }>('/api/admin/photos', { method: 'POST', form: upload, authenticated: true })).url;
       }
-      await requestApi('/api/admin/items', { method: 'POST', authenticated: true, data: {
+      await requestApi('/api/admin/auction-items', { method: 'POST', authenticated: true, data: {
         id: item?.id, title: form.get('title'), description: form.get('description'), image_url: photoUrl || null,
         minimum_bid: dollarsToCents(String(form.get('minimum_bid'))), bid_increment: dollarsToCents(String(form.get('bid_increment'))),
         closes_at: new Date(String(form.get('closes_at'))).toISOString(), status: form.get('status'),

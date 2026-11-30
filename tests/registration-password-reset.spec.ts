@@ -13,17 +13,25 @@ const password = "Local-bidder-123!";
 
 async function mockAuth(page: Page) {
   const requests: Request[] = [];
-  const mock = { error: "", immediateSession: false };
-  await page.context().route("https://bidder-auth-test.supabase.co/**", async (route) => {
+  const mock = { error: "", immediateSession: false, approvedAdmin: false, membershipError: false, fullName: "" };
+  await page.context().route("http://127.0.0.1:3101/**", async (route) => {
     const request = route.request();
     requests.push(request);
     const path = new URL(request.url()).pathname;
     if (mock.error && request.method() !== "GET") {
       return route.fulfill({ status: 400, headers: { "x-supabase-api-version": "2024-01-01", "access-control-expose-headers": "X-Supabase-Api-Version" }, json: { code: mock.error, msg: mock.error } });
     }
-    if (path.endsWith("/signup")) return route.fulfill({ json: mock.immediateSession ? session : user });
-    if (path.endsWith("/token")) return route.fulfill({ json: session });
-    if (path.endsWith("/user")) return route.fulfill({ json: user });
+    if (path === "/rest/v1/approved_admins") {
+      return mock.membershipError
+        ? route.fulfill({ status: 503, json: { message: "Membership unavailable" } })
+        : route.fulfill({ json: mock.approvedAdmin ? [{ user_id: user.id }] : [] });
+    }
+    const authUser = { ...user, user_metadata: mock.fullName ? { full_name: mock.fullName } : {} };
+    const authSession = { ...session, user: authUser };
+    if (path.endsWith("/signup")) return route.fulfill({ json: mock.immediateSession ? authSession : authUser });
+    if (path.endsWith("/token")) return route.fulfill({ json: authSession });
+    if (path.endsWith("/user")) return route.fulfill({ json: authUser });
+    if (path.endsWith("/logout")) return route.fulfill({ status: 204 });
     if (path.endsWith("/recover")) return route.fulfill({ json: {} });
     throw new Error(`Unexpected Auth request: ${request.method()} ${path}`);
   });
@@ -148,4 +156,59 @@ test("registration and recovery fit mobile screens", async ({ page }) => {
     await expect(page.locator(".account-card h1")).not.toHaveText("A moment, please.");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
+});
+
+
+for (const approvedAdmin of [false, true]) {
+  test(`signed-in header preserves identity and ${approvedAdmin ? "shows" : "hides"} admin navigation`, async ({ page }) => {
+    const { mock } = await mockAuth(page);
+    mock.approvedAdmin = approvedAdmin;
+    mock.fullName = "Alex Bidder";
+    await page.goto("/login");
+    await page.getByLabel("Email address").fill(user.email);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page).toHaveURL("/");
+    const navigation = page.getByRole("navigation", { name: "Account navigation" });
+    await expect(navigation.getByText("Signed in as", { exact: true })).toBeVisible();
+    await expect(navigation.getByText("Alex Bidder", { exact: true })).toBeVisible();
+    if (approvedAdmin) {
+      await expect(navigation.getByRole("link", { name: "Manage items" })).toBeVisible();
+      await expect(navigation.getByRole("link", { name: "New item", exact: true })).toBeVisible();
+      for (const width of [375, 768, 1024, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      }
+      await page.route("**/api/admin/items?list=true", route => route.fulfill({ json: { items: [] } }));
+      await navigation.getByRole("link", { name: "Manage items" }).click();
+      await expect(page.getByRole("heading", { name: "Item management" })).toBeVisible();
+      await expect(page.getByText("No draft items.", { exact: true })).toBeVisible();
+      await expect(page.getByText("No published items.", { exact: true })).toBeVisible();
+      await page.route("**/api/admin/items", route => route.fulfill({ json: { message: "Approved admin access is enabled." } }));
+      await navigation.getByRole("link", { name: "New item", exact: true }).click();
+      await expect(page).toHaveURL("/admin/items/new");
+      await expect(page.getByRole("button", { name: "Save draft", exact: true })).toBeEnabled();
+    } else {
+      await expect(navigation.getByRole("link", { name: "Manage items" })).toHaveCount(0);
+      await expect(navigation.getByRole("link", { name: "New item", exact: true })).toHaveCount(0);
+    }
+    await navigation.getByRole("button", { name: "Log out" }).click();
+    await expect(navigation.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
+    await expect(navigation.getByText("Signed in as", { exact: true })).toHaveCount(0);
+    await expect(navigation.getByRole("link", { name: "Manage items" })).toHaveCount(0);
+  });
+}
+
+test("membership errors preserve bidder sign-in and hide admin navigation", async ({ page }) => {
+  const { mock } = await mockAuth(page);
+  mock.membershipError = true;
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill(user.email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL("/");
+  const navigation = page.getByRole("navigation", { name: "Account navigation" });
+  await expect(navigation.getByText(user.email, { exact: true })).toBeVisible();
+  await expect(navigation.getByRole("button", { name: "Log out" })).toBeVisible();
+  await expect(navigation.getByRole("link", { name: "Manage items" })).toHaveCount(0);
 });

@@ -6,7 +6,7 @@ This is the technical setup guide. After completing it, hand the organizer
 ## What is implemented
 
 - Supabase registration, login, email confirmation, password recovery, and password update.
-- Original home catalog preserved, live item permalinks, verified-bidder bidding, and organizer item management.
+- Current main catalog preserved, separate live item permalinks, verified-bidder bidding, and organizer controls.
 - Atomic bid acceptance and outbid email jobs. Raising your own bid sends no outbid email.
 - Scheduled auction closing, one winner/order per item, winner emails, and My bids with links to winning orders.
 - Resend queue processing, retries, duplicate protection, and signed delivery webhooks.
@@ -18,6 +18,16 @@ payment confirmation, shipping calculation, tax calculation, refund, or dispute
 automation is included. Add a payment provider later at the order layer. Never
 mark an order paid based solely on a browser redirect; verify the provider's
 signed webhook and the order/amount/currency when adding that integration.
+
+## Integration boundary with current main
+
+The existing catalog and `/admin/items` APIs are preserved. The Resend workflow
+currently uses separate `auction_*` tables and `/api/admin/auction-items`; it does
+not consume main's existing proxy-bid ledger or scheduled close RPCs. My bids
+currently shows only the separate ledger. Existing `approved_admins` permissions
+continue to control the original item-management screens, while `auction_admins`
+controls the separate notification dashboard. Do not enable both auction paths
+for the same public event until these ledgers and closing workflows are unified.
 
 ## 1. Organization-owned accounts
 

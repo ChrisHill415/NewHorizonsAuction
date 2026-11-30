@@ -1,31 +1,121 @@
-import { api, body, checkDatabase, HttpError, requireAdmin, uuid } from '@/lib/server/http';
+import {
+  authorizeApprovedAdmin,
+  jsonResponse,
+  parseItemInput,
+} from "./shared";
+
+type ItemRecord = {
+  id: string;
+  title: string;
+  description: string | null;
+  retail_value: number | null;
+  minimum_bid: number | null;
+  bid_increment: number | null;
+  donor_url: string | null;
+  status: "draft" | "published";
+  created_at: string;
+};
+
+export async function GET(request: Request) {
+  const authorization = await authorizeApprovedAdmin(request);
+  if (!authorization.ok) return authorization.response;
+
+  const url = new URL(request.url);
+  if (url.searchParams.get("list") !== "true") {
+    return jsonResponse(
+      { message: "Approved admin access is enabled." },
+      200,
+    );
+  }
+
+  try {
+    const { data, error } = await authorization.client
+      .from("items")
+      .select(
+        "id, title, description, retail_value, minimum_bid, bid_increment, donor_url, status, created_at",
+      )
+      .in("status", ["draft", "published"])
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      console.error("Could not load auction items for an approved admin.", error);
+      return jsonResponse(
+        { message: "The item list could not be loaded. Check the reviewed admin SELECT policy." },
+        503,
+      );
+    }
+
+    return jsonResponse(
+      { items: (data ?? []) as ItemRecord[] },
+      200,
+    );
+  } catch (error) {
+    console.error("Auction item listing failed.", error);
+    return jsonResponse(
+      { message: "The item list could not be loaded. Check the database connection." },
+      503,
+    );
+  }
+}
 
 export async function POST(request: Request) {
-  return api(async () => {
-    const { db } = await requireAdmin(request);
-    const input = await body(request);
-    if (typeof input.title !== 'string' || !input.title.trim() || input.title.length > 200 ||
-        typeof input.description !== 'string' || input.description.length > 10000 ||
-        !['draft', 'published'].includes(String(input.status)) ||
-        !Number.isSafeInteger(input.minimum_bid) || Number(input.minimum_bid) < 100 || Number(input.minimum_bid) > 99999999 ||
-        !Number.isSafeInteger(input.bid_increment) || Number(input.bid_increment) < 100 || Number(input.bid_increment) > 99999999 ||
-        typeof input.closes_at !== 'string' || !Number.isFinite(Date.parse(input.closes_at)) || Date.parse(input.closes_at) <= Date.now()) {
-      throw new HttpError(400, 'Enter a title, valid dollar amounts, and a future closing time.');
+  const authorization = await authorizeApprovedAdmin(request);
+  if (!authorization.ok) return authorization.response;
+
+  let input: unknown;
+  try {
+    input = await request.json();
+  } catch {
+    return jsonResponse({ message: "The item form data must be valid JSON." }, 400);
+  }
+
+  const validation = parseItemInput(input);
+  if (!validation.ok) {
+    return jsonResponse({ message: validation.message }, 400);
+  }
+  if (validation.item.image_urls?.some((imageUrl) => imageUrl.startsWith("items/"))) {
+    return jsonResponse(
+      { message: "New item photos can only be attached after the item is created." },
+      400,
+    );
+  }
+
+  try {
+    const { data, error } = await authorization.client
+      .from("items")
+      .insert({ ...validation.item, image_urls: validation.item.image_urls ?? [] })
+      .select("id")
+      .single();
+
+    if (error || !data) {
+      console.error("Supabase rejected the auction item insert.", error);
+      return jsonResponse(
+        {
+          message:
+            "The database did not save this item. Check the reviewed schema and RLS setup; your entries are still in the form.",
+        },
+        400,
+      );
     }
-    let image: string | null = null;
-    if (input.image_url) {
-      try {
-        const url = new URL(String(input.image_url));
-        if (url.protocol !== 'https:') throw new Error();
-        image = url.href;
-      } catch { throw new HttpError(400, 'Use an HTTPS image address or upload a photo.'); }
-    }
-    const { data, error } = await db.rpc('auction_save_item', {
-      p_id: input.id ? uuid(input.id) : null, p_title: input.title.trim(), p_description: input.description,
-      p_image_url: image, p_minimum_bid: input.minimum_bid, p_bid_increment: input.bid_increment,
-      p_closes_at: new Date(input.closes_at).toISOString(), p_status: input.status,
-    });
-    checkDatabase(error);
-    return { id: data };
-  });
+
+    return jsonResponse(
+      {
+        id: data.id,
+        message:
+          validation.item.status === "published"
+            ? "Item published successfully."
+            : "Draft saved successfully.",
+      },
+      201,
+    );
+  } catch (error) {
+    console.error("Auction item insert failed.", error);
+    return jsonResponse(
+      {
+        message:
+          "The item could not be saved. Check the database connection; your entries are still in the form.",
+      },
+      503,
+    );
+  }
 }
