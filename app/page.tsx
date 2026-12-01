@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import { connection } from "next/server";
 import { normalizeSupabaseUrl } from "@/supabase-url";
 import { catalogItemPhotoUrl } from "@/item-photos";
@@ -32,32 +33,27 @@ async function getItems(): Promise<Item[]> {
   );
   if (!response.ok) {
     const detail = await response.text();
-    throw new Error(
-      `Supabase request failed (${response.status}): ${detail}`,
-    );
+    throw new Error(`Supabase request failed (${response.status}): ${detail}`);
   }
   return response.json();
 }
 
 const money = (amount: number) =>
-  amount.toLocaleString("en-US", { style: "currency", currency: "USD" });
+  Number(amount).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
 function ItemCard({ item }: { item: Item }) {
-  const photo = Array.isArray(item.image_urls)
-    ? item.image_urls[0]
-    : undefined;
+  const photo = Array.isArray(item.image_urls) ? item.image_urls[0] : undefined;
   const photoUrl = photo ? catalogItemPhotoUrl(photo) : undefined;
 
   return (
-    <article className="flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white">
+    <Link
+      href={`/items/${item.id}`}
+      className="flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white hover:shadow-md"
+    >
       <div className="aspect-[4/3] w-full bg-slate-200">
         {photoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={photoUrl}
-            alt={item.title}
-            className="h-full w-full object-cover"
-          />
+          <img src={photoUrl} alt={item.title} className="h-full w-full object-cover" />
         ) : (
           <div
             aria-hidden="true"
@@ -73,9 +69,7 @@ function ItemCard({ item }: { item: Item }) {
           <h2 className="text-lg font-semibold leading-snug text-[#14213d]">
             {item.title}
           </h2>
-          <p className="line-clamp-2 text-sm text-slate-600">
-            {item.description}
-          </p>
+          <p className="line-clamp-2 text-sm text-slate-600">{item.description}</p>
         </div>
 
         <div className="mt-auto space-y-3 border-t border-slate-100 pt-3">
@@ -93,25 +87,10 @@ function ItemCard({ item }: { item: Item }) {
               </p>
             </div>
           </div>
-
-          <div className="flex items-center justify-between text-sm">
-            <p className="text-slate-600">
-              Bid increment {money(item.bid_increment)}
-            </p>
-            {item.donor_url && (
-              <a
-                href={item.donor_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-medium text-[#0f766e] underline underline-offset-2"
-              >
-                About the donor
-              </a>
-            )}
-          </div>
+          <p className="text-sm font-medium text-[#0f766e]">View &amp; bid →</p>
         </div>
       </div>
-    </article>
+    </Link>
   );
 }
 
