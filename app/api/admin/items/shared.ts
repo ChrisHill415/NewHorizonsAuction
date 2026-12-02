@@ -26,8 +26,28 @@ export function jsonResponse(body: object, status: number): Response {
   });
 }
 
-export async function authorizeApprovedAdmin(
+export function isAdminItemDeletionEnabled(): boolean {
+  return (
+    process.env.ADMIN_ITEM_DELETION_ENABLED === "true" &&
+    process.env.ADMIN_ITEM_DELETE_DEPENDENCIES_VERIFIED === "true"
+  );
+}
+
+export function authorizeApprovedAdmin(
   request: Request,
+): Promise<AuthorizationResult> {
+  return authorizeApprovedAdminRequest(request, true);
+}
+
+export function authorizeApprovedAdminRead(
+  request: Request,
+): Promise<AuthorizationResult> {
+  return authorizeApprovedAdminRequest(request, false);
+}
+
+async function authorizeApprovedAdminRequest(
+  request: Request,
+  requireItemCreationEnabled: boolean,
 ): Promise<AuthorizationResult> {
   const authorization = request.headers.get("authorization");
   const tokenMatch = authorization?.match(/^Bearer\s+(.+)$/i);
@@ -131,7 +151,10 @@ export async function authorizeApprovedAdmin(
     };
   }
 
-  if (process.env.ADMIN_ITEM_CREATION_ENABLED !== "true") {
+  if (
+    requireItemCreationEnabled &&
+    process.env.ADMIN_ITEM_CREATION_ENABLED !== "true"
+  ) {
     return {
       ok: false,
       response: jsonResponse(
