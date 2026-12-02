@@ -58,7 +58,7 @@ for (const withPhone of [false, true]) {
     expect(request.postDataJSON().data).toEqual({ full_name: "Alex Bidder", ...(withPhone ? { phone: "+1 (202) 555-0123" } : {}) });
     expect(new URL(request.url()).searchParams.get("redirect_to")).toBe("http://127.0.0.1:3100/login");
     if (withPhone) await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
-    else await expect(page.getByRole("status")).toContainText("Check your inbox");
+    else await expect(page.getByRole("status").filter({ hasText: "Check your inbox" })).toBeVisible();
   });
 }
 
@@ -122,7 +122,7 @@ test("recovery link stays on reset page, validates, handles errors, and updates 
   mock.error = "";
   await page.getByRole("button", { name: "Update password" }).click();
   await expect(page).toHaveURL("/");
-  await expect(page.getByRole("status")).toContainText("Your password has been updated");
+  await expect(page.getByRole("status").filter({ hasText: "Your password has been updated" })).toBeVisible();
   expect(requests.filter((r) => r.method() === "PUT").at(-1)!.postDataJSON()).toMatchObject({ password });
 });
 

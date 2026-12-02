@@ -23,17 +23,20 @@ export async function POST(request: Request) {
     if (status && 'email_id' in event.data) {
       // Supabase's SMTP messages share this Resend account. They are not
       // auction jobs and must not cause webhook retries.
-      if (!('tags' in event.data) || !event.data.tags?.auction_job) return { received: true };
+      if (!('tags' in event.data)) return { received: true };
+      const table = event.data.tags?.auction_notification ? 'auction_notification_jobs'
+        : event.data.tags?.auction_job ? 'auction_email_jobs' : null;
+      if (!table) return { received: true };
       const db = database();
       // A provider can send this before the worker saves the provider ID. Return
       // a retryable failure in that race rather than silently dropping delivery data.
-      const { data, error } = await db.from('auction_email_jobs').select('id,delivery_status')
+      const { data, error } = await db.from(table).select('id,delivery_status')
         .eq('provider_id', event.data.email_id).maybeSingle();
       checkDatabase(error);
       if (!data) throw new Error('Email acceptance is still being recorded');
       const terminal = ['bounced', 'complained', 'failed'];
       if (!terminal.includes(data.delivery_status ?? '') && !(data.delivery_status === 'delivered' && status === 'delayed')) {
-        let update = db.from('auction_email_jobs').update({ delivery_status: status })
+        let update = db.from(table).update({ delivery_status: status })
           .eq('id', data.id).not('delivery_status', 'in', '(bounced,complained,failed)');
         if (status === 'delayed') update = update.neq('delivery_status', 'delivered');
         checkDatabase((await update).error);

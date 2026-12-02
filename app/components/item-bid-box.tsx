@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/supabase";
+import { requestApi } from "@/lib/client-api";
 import { useBidderAuth } from "./bidder-auth-provider";
 
 const POLL_MS = 5000; // how often to check for a new price
@@ -99,7 +100,7 @@ export function ItemBidBox({ itemId, minimumBid, bidIncrement }: Props) {
   // LIVE PRICES: check every 5 seconds while the tab is visible,
   // and right away when the bidder comes back to the tab.
   useEffect(() => {
-    void refresh();
+    const initialRefresh = window.setTimeout(() => void refresh(), 0);
     const poll = setInterval(() => {
       if (document.visibilityState === "visible") void refresh();
     }, POLL_MS);
@@ -109,6 +110,7 @@ export function ItemBidBox({ itemId, minimumBid, bidIncrement }: Props) {
     window.addEventListener("focus", onReturn);
     document.addEventListener("visibilitychange", onReturn);
     return () => {
+      window.clearTimeout(initialRefresh);
       clearInterval(poll);
       window.removeEventListener("focus", onReturn);
       document.removeEventListener("visibilitychange", onReturn);
@@ -177,6 +179,9 @@ export function ItemBidBox({ itemId, minimumBid, bidIncrement }: Props) {
           : "Your bid couldn't be placed. Please try again.",
       });
     } else {
+      // The database already recorded the event atomically with the bid.
+      // Nudge delivery now; scheduled processing also handles retries/closing.
+      void requestApi('/api/notifications/process', { method: 'POST', authenticated: true }).catch(() => {});
       setAmount("");
       setMessage({
         ok: true,
