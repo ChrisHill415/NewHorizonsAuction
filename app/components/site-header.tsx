@@ -146,11 +146,13 @@ export function SiteHeader() {
                   await logout();
 
                   const result = await supabase?.auth.getSession();
-
-                  if (pathname === "/bids" && !result?.data.session) {
-                    router.replace("/login");
-                  }
-                }}
+                  if (
+  (pathname === "/bids" || pathname === "/profile") &&
+  !result?.data.session
+) {
+  router.replace("/login");
+}
+                 
                 disabled={loggingOut}
               >
                 {loggingOut ? "Signing out…" : "Log out"}
