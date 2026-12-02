@@ -22,7 +22,7 @@ before(async () => {
   for (const file of [
     '20261118120000_auction_bidding.sql', '20261129120000_proxy_bidding.sql',
     '20261130120000_auction_lifecycle_schema.sql', '20261130121000_auction_lifecycle_functions.sql',
-    '20261201120000_auction_notification_delivery.sql',
+    '20261201120000_auction_notification_delivery.sql', '20261201130000_my_bids.sql',
   ]) await db.exec(await readFile(new URL(`../../supabase/migrations/${file}`, import.meta.url), 'utf8'));
   await db.query(`insert into auth.users values ($1,'alice@example.com'), ($2,'bob@example.com')`, [alice, bob]);
   await db.query(`insert into public.items values ($1,'Grooming Kit','published',19.99,1)`, [item]);
@@ -138,4 +138,60 @@ test('browser roles cannot read emails, claim jobs, or finalize auctions', async
     await db.query('select public.auction_finalize_for_notifications()');
     await assert.rejects(db.query('select * from auction_internal.notification_events'), /permission denied/);
   } finally { await db.exec('reset role'); }
+});
+
+async function myBids(who: string) {
+  return (await db.query<{ amount: number; current_bid: number; outcome: string; item_id: string }>(
+    'select * from public.auction_bidder_items($1)', [who])).rows;
+}
+
+test('My Bids includes immediately outbid maxima, deduplicates raises, and keeps amounts in cents', async () => {
+  assert.deepEqual(await myBids(alice), []);
+  await bid(alice, 100);
+  await bid(bob, 50); // The public price row belongs to Alice, not Bob.
+  assert.equal((await db.query('select * from public.bids where bidder_id=$1', [bob])).rows.length, 0);
+  const losing = await myBids(bob);
+  assert.equal(losing.length, 1);
+  assert.equal(losing[0].item_id, item);
+  assert.equal(Number(losing[0].amount), 5000);
+  assert.equal(Number(losing[0].current_bid), 5100);
+  assert.equal(losing[0].outcome, 'outbid');
+  await bid(alice, 120);
+  const leading = await myBids(alice);
+  assert.equal(leading.length, 1);
+  assert.equal(Number(leading[0].amount), 12000);
+  assert.equal(Number(leading[0].current_bid), 5100);
+  assert.equal(leading[0].outcome, 'leading');
+  assert.ok(!JSON.stringify(losing).includes('12000'));
+});
+
+test('My Bids respects tie priority, global closing, finalized winners, and auction cycles', async () => {
+  await bid(alice, 50);
+  await bid(bob, 50);
+  assert.equal((await myBids(alice))[0].outcome, 'leading');
+  assert.equal((await myBids(bob))[0].outcome, 'outbid');
+  await db.exec("update public.auction_settings set ends_at=now()-interval '1 second'");
+  assert.equal((await myBids(alice))[0].outcome, 'closed');
+  await db.query('select public.auction_finalize_for_notifications()');
+  assert.equal((await myBids(alice))[0].outcome, 'won');
+  assert.equal((await myBids(bob))[0].outcome, 'closed');
+  await db.query(`update auction_internal.auction_cycles set
+    starts_at=now()-interval '1 day', ends_at=now()-interval '1 hour',
+    finalized_at=now()-interval '30 minutes', reset_at=now(), reset_by=$1
+    where reset_at is null`, [alice]);
+  await db.exec('insert into auction_internal.auction_cycles default values');
+  assert.deepEqual(await myBids(alice), []);
+});
+
+test('My Bids private maxima can only be read through the verified server path', async () => {
+  await bid(alice, 50);
+  for (const role of ['anon', 'authenticated']) {
+    await db.exec(`set role ${role}`);
+    try {
+      await assert.rejects(myBids(alice), /permission denied/);
+    } finally { await db.exec('reset role'); }
+  }
+  await db.exec('set role service_role');
+  try { assert.equal((await myBids(alice)).length, 1); }
+  finally { await db.exec('reset role'); }
 });

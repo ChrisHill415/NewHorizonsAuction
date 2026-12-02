@@ -20,7 +20,7 @@ const order = { id: orderId, item_id: itemId, item_title: item.title, winner_nam
 async function setup(page: Page) {
   const state = {
     items: [{ ...item }], orders: [{ ...order }],
-    bids: [{ id: jobId, item_id: itemId, item_title: item.title, amount: 5000, current_bid: 5000, created_at: new Date().toISOString(), outcome: 'won', order_id: orderId }],
+    bids: [{ id: jobId, item_id: itemId, item_title: item.title, amount: 5000, current_bid: 5000, created_at: new Date().toISOString(), outcome: 'won', order_id: orderId as string | null }],
     emails: [{ id: jobId, kind: 'winner', recipient: user.email, item_title: item.title, status: 'failed', delivery_status: null, attempts: 6, last_error: 'Sending failed after several attempts.', created_at: new Date().toISOString() }],
     calls: [] as { path: string; data: Record<string, unknown> }[],
     isAdmin: true,
@@ -39,6 +39,10 @@ async function setup(page: Page) {
     if (path === '/rest/v1/rpc/place_bid') {
       state.calls.push({ path, data: route.request().postDataJSON() });
       state.publicPrice = state.publicPrice === null ? 40 : state.publicPrice + 10;
+      state.bids = [{ id: itemId, item_id: itemId, item_title: item.title,
+        amount: Number(route.request().postDataJSON().p_amount) * 100,
+        current_bid: state.publicPrice * 100, created_at: new Date().toISOString(),
+        outcome: 'leading', order_id: null }];
       return route.fulfill({ json: jobId });
     }
     if (path === '/rest/v1/approved_admins') return route.fulfill({ json: [] });
@@ -79,6 +83,7 @@ async function signIn(page: Page, next = '/', expected = next) {
 
 test('outbid item links resume after sign-in, submit proxy maximums in dollars, and trigger notification processing', async ({ page }) => {
   const state = await setup(page);
+  state.bids = [];
   await page.goto(`/items/${itemId}`);
   await page.getByRole('link', { name: 'Sign in to bid' }).click();
   await page.getByLabel('Email address').fill(user.email);
@@ -91,6 +96,13 @@ test('outbid item links resume after sign-in, submit proxy maximums in dollars, 
   expect(state.calls[0]).toEqual({ path: '/rest/v1/rpc/place_bid', data: { p_item_id: itemId, p_amount: 100 } });
   await expect.poll(() => state.calls.some(call => call.path === '/api/notifications/process')).toBe(true);
   await expect(page.getByText('Enter $50.00 or more.', { exact: false })).toBeVisible();
+  await page.getByRole('link', { name: 'My bids', exact: true }).click();
+  await expect(page).toHaveURL('/bids');
+  await expect(page.locator('.auction-card')).toHaveCount(1);
+  await expect(page.getByRole('link', { name: item.title, exact: true })).toHaveAttribute('href', `/items/${itemId}`);
+  await expect(page.getByText('Your maximum bid:', { exact: false })).toContainText('$100.00');
+  await expect(page.getByText('Current bid:', { exact: false })).toContainText('$40.00');
+  await expect(page.getByText('You are leading on this item.', { exact: true })).toBeVisible();
 });
 
 test('winner links require sign-in and explain deferred payment setup', async ({ page }) => {
@@ -164,7 +176,7 @@ test('original catalog is preserved and My bids replaces My wins for regular bid
   await page.getByRole('link', { name: 'My bids', exact: true }).click();
   await expect(page).toHaveURL('/bids');
   await expect(page.getByRole('heading', { name: 'My bids', exact: true })).toBeVisible();
-  await expect(page.getByText('Your bid:', { exact: false })).toContainText('$50.00');
+  await expect(page.getByText('Your maximum bid:', { exact: false })).toContainText('$50.00');
   await expect(page.getByRole('link', { name: 'View winning order' })).toHaveAttribute('href', `/orders/${orderId}`);
 });
 
