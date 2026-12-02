@@ -177,5 +177,5 @@ export function BidderAccount({ mode }: { mode: Mode }) {
 // without allowing an external URL to become an authentication redirect.
 function accountDestination() {
   const next = new URLSearchParams(window.location.search).get('next') ?? '';
-  return /^\/(?:admin|bids|orders(?:\/[0-9a-f-]{36})?|items\/[0-9a-f-]{36})$/i.test(next) ? next : '/';
+  return /^\/(?:admin|bids|profile|orders(?:\/[0-9a-f-]{36})?|items\/[0-9a-f-]{36})$/i.test(next) ? next : '/';
 }

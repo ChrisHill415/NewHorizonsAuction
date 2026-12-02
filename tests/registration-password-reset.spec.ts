@@ -13,7 +13,7 @@ const password = "Local-bidder-123!";
 
 async function mockAuth(page: Page) {
   const requests: Request[] = [];
-  const mock = { error: "", immediateSession: false, approvedAdmin: false, membershipError: false, fullName: "" };
+  const mock = { error: "", immediateSession: false, approvedAdmin: false, membershipError: false, fullName: "", phone: "" };
   await page.context().route("http://127.0.0.1:3101/**", async (route) => {
     const request = route.request();
     requests.push(request);
@@ -26,7 +26,12 @@ async function mockAuth(page: Page) {
         ? route.fulfill({ status: 503, json: { message: "Membership unavailable" } })
         : route.fulfill({ json: mock.approvedAdmin ? [{ user_id: user.id }] : [] });
     }
-    const authUser = { ...user, user_metadata: mock.fullName ? { full_name: mock.fullName } : {} };
+    if (path.endsWith("/user") && request.method() === "PUT" && request.postDataJSON().data) {
+      const metadata = request.postDataJSON().data;
+      mock.fullName = metadata.full_name;
+      mock.phone = metadata.phone;
+    }
+    const authUser = { ...user, user_metadata: { ...(mock.fullName ? { full_name: mock.fullName } : {}), ...(mock.phone ? { phone: mock.phone } : {}) } };
     const authSession = { ...session, user: authUser };
     if (path.endsWith("/signup")) return route.fulfill({ json: mock.immediateSession ? authSession : authUser });
     if (path.endsWith("/token")) return route.fulfill({ json: authSession });
@@ -211,4 +216,59 @@ test("membership errors preserve bidder sign-in and hide admin navigation", asyn
   await expect(navigation.getByText(user.email, { exact: true })).toBeVisible();
   await expect(navigation.getByRole("button", { name: "Log out" })).toBeVisible();
   await expect(navigation.getByRole("link", { name: "Manage items" })).toHaveCount(0);
+});
+
+test("profile saves bidder details, updates header, persists on reload, and allows clearing phone", async ({ page }) => {
+  const { mock, requests } = await mockAuth(page);
+  mock.fullName = "Alex Bidder";
+  mock.phone = "+1 (202) 555-0123";
+  await page.goto("/profile");
+  await page.getByRole("link", { name: "Sign in to edit your profile" }).click();
+  await page.getByLabel("Email address").fill(user.email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL("/profile");
+  await expect(page.getByRole("link", { name: "Profile", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByLabel("Full name")).toHaveValue("Alex Bidder");
+  await expect(page.getByLabel("Phone number (optional)")).toHaveValue(mock.phone);
+  await page.getByLabel("Full name").fill("  Taylor Bidder  ");
+  await page.getByLabel("Phone number (optional)").fill("  +1 (202) 555-0199  ");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("status")).toContainText("Your profile has been updated");
+  await expect(page.locator(".nav-identity-name")).toHaveText("Taylor Bidder");
+  expect(requests.filter(r => r.method() === "PUT").at(-1)!.postDataJSON().data).toEqual({ full_name: "Taylor Bidder", phone: "+1 (202) 555-0199" });
+  await page.reload();
+  await expect(page.getByLabel("Full name")).toHaveValue("Taylor Bidder");
+  await expect(page.getByLabel("Phone number (optional)")).toHaveValue("+1 (202) 555-0199");
+  await page.getByLabel("Phone number (optional)").fill("");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("status")).toContainText("Your profile has been updated");
+  await page.reload();
+  await expect(page.getByLabel("Phone number (optional)")).toHaveValue("");
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole("button", { name: "Log out" }).click();
+  await expect(page.getByRole("link", { name: "Sign in to edit your profile" })).toBeVisible();
+  await expect(page.getByLabel("Full name")).toHaveCount(0);
+});
+
+test("profile validates name and preserves edits after a failed save", async ({ page }) => {
+  const { mock, requests } = await mockAuth(page);
+  await page.goto("/login?next=/profile");
+  await page.getByLabel("Email address").fill(user.email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL("/profile");
+  await page.getByLabel("Full name").fill("   ");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.locator(".account-card").getByRole("alert")).toContainText("Please enter your name");
+  expect(requests.filter(r => r.method() === "PUT")).toHaveLength(0);
+  await page.getByLabel("Full name").fill("Taylor Bidder");
+  mock.error = "unexpected_failure";
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.locator(".account-card").getByRole("alert")).toContainText("couldn’t save your profile");
+  await expect(page.getByLabel("Full name")).toHaveValue("Taylor Bidder");
+  mock.error = "";
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("status")).toContainText("Your profile has been updated");
 });

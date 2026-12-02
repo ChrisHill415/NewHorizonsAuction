@@ -109,6 +109,7 @@ export function SiteHeader() {
           ) : user ? (
             <>
               <Link href="/bids" className="nav-link" aria-current={pathname === '/bids' ? 'page' : undefined}>My bids</Link>
+              <Link href="/profile" className="nav-link" aria-current={pathname === '/profile' ? 'page' : undefined}>Profile</Link>
               {auctionAdmin === user && <Link href="/admin" className="nav-link" aria-current={pathname === '/admin' ? 'page' : undefined}>Manage auction</Link>}
               {isVerifiedAdmin && (
                 <>
@@ -145,11 +146,13 @@ export function SiteHeader() {
                   await logout();
 
                   const result = await supabase?.auth.getSession();
-
-                  if (pathname === "/bids" && !result?.data.session) {
-                    router.replace("/login");
-                  }
-                }}
+                  if (
+  (pathname === "/bids" || pathname === "/profile") &&
+  !result?.data.session
+) {
+  router.replace("/login");
+}
+                 
                 disabled={loggingOut}
               >
                 {loggingOut ? "Signing out…" : "Log out"}
