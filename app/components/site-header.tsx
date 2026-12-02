@@ -152,6 +152,7 @@ export function SiteHeader() {
 ) {
   router.replace("/login");
 }
+                }}
                  
                 disabled={loggingOut}
               >
