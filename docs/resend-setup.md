@@ -3,6 +3,10 @@
 This is the technical setup guide. After completing it, hand the organizer
 [the operating guide](auction-operator-guide.md) and their own organizer login.
 
+For the live catalog's proxy-bidding notifications, start with
+[live auction email setup](auction-notifications.md). The database and organizer
+instructions below describe the older, separate `auction_items` workflow.
+
 ## What is implemented
 
 - Supabase registration, login, email confirmation, password recovery, and password update.
@@ -21,10 +25,12 @@ signed webhook and the order/amount/currency when adding that integration.
 
 ## Integration boundary with current main
 
-The existing catalog and `/admin/items` APIs are preserved. The Resend workflow
-currently uses separate `auction_*` tables and `/api/admin/auction-items`; it does
-not consume main's existing proxy-bid ledger or scheduled close RPCs. My bids
-currently shows only the separate ledger. Existing `approved_admins` permissions
+The existing catalog and `/admin/items` APIs are preserved. Live proxy-bid and
+winner events now use `auction_notification_jobs` and the authenticated cron
+endpoint, as described in [live auction email setup](auction-notifications.md).
+The older organizer workflow uses separate `auction_*` tables and
+`/api/admin/auction-items`. My bids currently shows only that separate ledger.
+Existing `approved_admins` permissions
 continue to control the original item-management screens, while `auction_admins`
 controls the separate notification dashboard. Do not enable both auction paths
 for the same public event until these ledgers and closing workflows are unified.
@@ -153,16 +159,30 @@ protection allows signed webhook requests through to the endpoint.
 
 ## 7. Automatic closing and email processing
 
-`vercel.json` schedules `GET /api/cron/auction` every minute. Vercel supplies
-`Authorization: Bearer CRON_SECRET`. The endpoint refuses missing/incorrect
-secrets. This runs only on the deployed production site, not on localhost.
+Automatic scheduling is **off by default** so the project can deploy on Vercel
+Hobby. During testing, use **Process pending work now** in the organizer dashboard
+to close due auctions and send queued messages. Without a scheduler, those jobs
+do not run automatically when the browser is closed.
 
-**Vercel's per-minute cron requires Pro or Enterprise.** Hobby's daily schedule
-is not suitable for an auction; its deployment validation rejects this cron.
-If using Hobby or another host, remove the Vercel cron configuration and arrange
-an external managed scheduler to call the same authenticated endpoint every
-minute. Keep the secret in that scheduler's secret store. Do not purchase a
-hosting upgrade without the owner's approval.
+For unattended processing, configure an external managed scheduler to call
+`GET https://YOUR_DOMAIN/api/cron/auction` every minute with
+`Authorization: Bearer CRON_SECRET`. Keep the secret in that scheduler's secret
+store. The endpoint refuses missing/incorrect secrets.
+
+Vercel's built-in per-minute cron requires Pro or Enterprise. Hobby's daily
+schedule is not suitable for auction notifications. If the owner later chooses
+a supporting plan, opt in by adding this to the root `vercel.json` and setting
+`CRON_SECRET` in the production environment:
+
+```json
+{
+  "crons": [{ "path": "/api/cron/auction", "schedule": "* * * * *" }]
+}
+```
+
+Vercel supplies the bearer authorization header for its cron requests. Its cron
+runs only on production deployments, not on localhost. Do not purchase a hosting
+upgrade without the owner's approval.
 
 Reference: [Vercel cron limits](https://vercel.com/docs/cron-jobs/usage-and-pricing).
 

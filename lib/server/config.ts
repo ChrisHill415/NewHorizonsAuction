@@ -16,9 +16,18 @@ export function siteUrl(): string {
 }
 
 export function emailSettings() {
+  const paypalUrl = process.env.PAYPAL_PAYMENT_URL?.trim() || undefined;
+  if (paypalUrl) {
+    const url = new URL(paypalUrl);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port ||
+        !['paypal.me', 'www.paypal.me', 'paypal.com', 'www.paypal.com'].includes(url.hostname)) {
+      throw new Error('PAYPAL_PAYMENT_URL must be an HTTPS PayPal link.');
+    }
+  }
   return {
     from: required('EMAIL_FROM'),
     replyTo: required('EMAIL_REPLY_TO'),
     baseUrl: siteUrl(),
+    paypalUrl,
   };
 }

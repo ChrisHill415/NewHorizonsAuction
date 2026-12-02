@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/supabase";
@@ -21,6 +21,7 @@ const getServerHydrationSnapshot = () => false;
 export function SiteHeader() {
   const { user, loading, loggingOut, logout } = useBidderAuth();
   const pathname = usePathname();
+  const router = useRouter();
   const [auctionAdmin, setAuctionAdmin] = useState<User | null>(null);
   useEffect(() => {
     if (!user || loading) return;
@@ -139,17 +140,16 @@ export function SiteHeader() {
                 type="button"
                 className="nav-link nav-button"
                 onClick={async () => {
-                setMembershipCheck(null);
-                setAuctionAdmin(null);
-                await logout();
+                  setMembershipCheck(null);
+                  setAuctionAdmin(null);
+                  await logout();
 
-                const result = await supabase?.auth.getSession();
+                  const result = await supabase?.auth.getSession();
 
-                if (pathname === "/bids" && !result?.data.session) {
-                window.location.assign("/login");
-  }
-}}
-                
+                  if (pathname === "/bids" && !result?.data.session) {
+                    router.replace("/login");
+                  }
+                }}
                 disabled={loggingOut}
               >
                 {loggingOut ? "Signing out…" : "Log out"}

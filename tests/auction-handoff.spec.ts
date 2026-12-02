@@ -26,9 +26,21 @@ async function setup(page: Page) {
     isAdmin: true,
     accountChecks: 0,
     accountCheckFails: false,
+    publicPrice: null as number | null,
+    phase: 'open',
   };
   await page.route('http://127.0.0.1:3101/**', route => {
     const path = new URL(route.request().url()).pathname;
+    if (path === '/rest/v1/rpc/get_bid_price') return route.fulfill({ json: [{ highest_bid: state.publicPrice }] });
+    if (path === '/rest/v1/rpc/get_auction_window') return route.fulfill({ json: [{
+      starts_at: '2020-01-01T00:00:00Z', ends_at: '2099-01-01T18:00:00Z',
+      server_now: new Date().toISOString(), phase: state.phase, finalized_at: null,
+    }] });
+    if (path === '/rest/v1/rpc/place_bid') {
+      state.calls.push({ path, data: route.request().postDataJSON() });
+      state.publicPrice = state.publicPrice === null ? 40 : state.publicPrice + 10;
+      return route.fulfill({ json: jobId });
+    }
     if (path === '/rest/v1/approved_admins') return route.fulfill({ json: [] });
     return route.fulfill({ json: path.endsWith('/user') ? user : session });
   });
@@ -48,7 +60,7 @@ async function setup(page: Page) {
         lastRun: new Date().toISOString(), configured: { email: true, deliveryTracking: true, schedule: true },
       } }) : route.fulfill({ status: 403, json: { error: 'This page is for auction organizers.' } });
     }
-    const data = request.postDataJSON() as Record<string, unknown>;
+    const data = request.postData() ? request.postDataJSON() as Record<string, unknown> : {};
     state.calls.push({ path, data });
     if (path.endsWith('/bid')) state.items[0].current_bid = Number(data.amount);
     if (path === '/api/admin/auction-items') state.items.push({ ...item, ...data, id: crypto.randomUUID() } as typeof item);
@@ -65,7 +77,7 @@ async function signIn(page: Page, next = '/', expected = next) {
   await expect(page).toHaveURL(expected);
 }
 
-test('item email links resume after sign-in and submit bids in cents with a request ID', async ({ page }) => {
+test('outbid item links resume after sign-in, submit proxy maximums in dollars, and trigger notification processing', async ({ page }) => {
   const state = await setup(page);
   await page.goto(`/items/${itemId}`);
   await page.getByRole('link', { name: 'Sign in to bid' }).click();
@@ -73,12 +85,12 @@ test('item email links resume after sign-in and submit bids in cents with a requ
   await page.getByLabel('Password', { exact: true }).fill('Local-password-123!');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(`/items/${itemId}`);
-  await page.getByLabel('Your bid (USD)').fill('40.00');
+  await page.getByLabel('Maximum bid (USD)').fill('100.00');
   await page.getByRole('button', { name: 'Place bid' }).click();
-  await expect(page.getByRole('status')).toContainText('Your bid of $40.00 was accepted.');
-  expect(state.calls[0].data.amount).toBe(4000);
-  expect(state.calls[0].data.requestId).toMatch(/^[0-9a-f-]{36}$/);
-  await expect(page.getByLabel('Your bid (USD)')).toHaveAttribute('min', '50.00');
+  await expect(page.getByRole('status')).toContainText('Maximum of $100.00 submitted.');
+  expect(state.calls[0]).toEqual({ path: '/rest/v1/rpc/place_bid', data: { p_item_id: itemId, p_amount: 100 } });
+  await expect.poll(() => state.calls.some(call => call.path === '/api/notifications/process')).toBe(true);
+  await expect(page.getByText('Enter $50.00 or more.', { exact: false })).toBeVisible();
 });
 
 test('winner links require sign-in and explain deferred payment setup', async ({ page }) => {
