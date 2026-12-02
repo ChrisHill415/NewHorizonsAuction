@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { supabase } from "@/supabase";
 import { useBidderAuth } from "../../components/bidder-auth-provider";
+import { buildAuctionResultsCsv } from "./csv-export";
 
 type AuctionWindow = {
   starts_at: string | null;
@@ -54,6 +55,20 @@ function formatEasternDate(value: string | null): string {
   return Number.isNaN(date.getTime())
     ? "Unavailable"
     : easternDateFormatter.format(date);
+}
+
+function downloadAuctionResultsCsv(
+  auctionId: string,
+  results: AuctionResult[],
+): void {
+  const csv = buildAuctionResultsCsv(results);
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `auction-results-${auctionId}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 export default function AuctionResultsPage() {
@@ -182,6 +197,7 @@ export default function AuctionResultsPage() {
     : !user
       ? "Sign in with an approved admin account to view auction results."
       : error;
+  const currentAuctionId = windowState?.auction_id;
 
   return (
     <main className="mx-auto mb-16 w-full max-w-5xl px-4 sm:px-6">
@@ -269,6 +285,17 @@ export default function AuctionResultsPage() {
             </p>
           ) : (
             <div className="mt-6">
+              {results && currentAuctionId && (
+                <button
+                  className="mb-4 rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+                  onClick={() =>
+                    downloadAuctionResultsCsv(currentAuctionId, results)
+                  }
+                  type="button"
+                >
+                  Export results CSV
+                </button>
+              )}
               {results && results.length === 0 ? (
                 <p className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
                   The auction is finalized, but its results reader returned no
@@ -285,6 +312,9 @@ export default function AuctionResultsPage() {
                           </th>
                           <th className="px-4 py-3 font-semibold" scope="col">
                             Winner
+                          </th>
+                          <th className="px-4 py-3 font-semibold" scope="col">
+                            Status
                           </th>
                           <th className="px-4 py-3 text-right font-semibold" scope="col">
                             Final winning amount
@@ -315,6 +345,9 @@ export default function AuctionResultsPage() {
                                   Unsold
                                 </span>
                               )}
+                            </td>
+                            <td className="px-4 py-4 text-stone-800">
+                              {result.winning_bidder_id ? "Sold" : "Unsold"}
                             </td>
                             <td className="px-4 py-4 text-right font-semibold text-stone-950">
                               {result.final_price === null
