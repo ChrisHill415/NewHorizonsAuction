@@ -168,23 +168,27 @@ test('account membership uses the verified user and fails closed when membership
   assert.equal((await account(authed('/api/account'))).status, 503);
 });
 
-test('bid history filters by the verified bidder and returns outcomes without other bidder identities', async () => {
+test('bid history uses the live proxy records for the verified bidder', async () => {
   assert.equal((await bidHistory(new Request('https://auction.example.com/api/bids'))).status, 401);
+  const bids = [{ id: itemId, item_id: itemId, item_title: 'Grooming Kit', amount: 10000,
+    current_bid: 5100, created_at: '2026-01-01T00:00:00Z', outcome: 'leading', order_id: null }];
   respond = call => {
     if (call.url.pathname.endsWith('/user')) return userResponse();
-    assert.equal(call.url.searchParams.get('bidder_id'), `eq.${userId}`);
-    if (call.url.pathname.endsWith('/auction_orders')) return json([{ id: jobId, item_id: itemId }]);
-    return json([
-      { id: 'winning-bid', item_id: itemId, amount: 5000, created_at: '2026-01-01T00:00:00Z', auction_items: { title: 'Won item', status: 'closed', current_bid: 5000, current_bidder: userId, closes_at: '2026-01-02T00:00:00Z' } },
-      { id: 'old-bid', item_id: 'other-item', amount: 4000, created_at: '2026-01-01T00:00:00Z', auction_items: { title: 'Open item', status: 'published', current_bid: 6000, current_bidder: 'another-bidder', closes_at: '2099-01-02T00:00:00Z' } },
-    ]);
+    assert.equal(call.url.pathname, '/rest/v1/rpc/auction_bidder_items');
+    assert.deepEqual(JSON.parse(String(call.init.body)), { p_bidder_id: userId });
+    return json(bids);
   };
   const response = await bidHistory(authed('/api/bids?bidder_id=another-bidder'));
-  const result = await response.json();
-  assert.equal(result.bids[0].outcome, 'won'); assert.equal(result.bids[0].order_id, jobId);
-  assert.equal(result.bids[1].outcome, 'outbid');
-  assert.equal(JSON.stringify(result).includes('another-bidder'), false);
-  assert.equal(JSON.stringify(result).includes('current_bidder'), false);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await response.json(), { bids });
+});
+
+test('bid history reports database failures instead of an empty history', async () => {
+  respond = call => call.url.pathname.endsWith('/user') ? userResponse() : json({ message: 'private database detail' }, 400);
+  const response = await bidHistory(authed('/api/bids'));
+  assert.equal(response.status, 503);
+  assert.ok(!JSON.stringify(await response.json()).includes('private database detail'));
 });
 
 test('worker uses the event key for provider deduplication and persists acceptance with the lease token', async () => {

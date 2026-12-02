@@ -25,7 +25,7 @@ const { data, error } = await supabase
 
 Label the bid field **Maximum bid**. When `highest_bid` is null, the minimum submission is `items.minimum_bid`. Otherwise it is `highest_bid + items.bid_increment`. Compute display arithmetic in cents and refresh after submission or a stale minimum error. The same bidder must also exceed their own stored maximum. If the minimum exceeds the provisional $1,000,000 cap, no further bid can be accepted.
 
-An accepted maximum can leave the public price unchanged or let the current leader retain the lead through a counterbid. The returned UUID may identify a public record attributed to another bidder. Use success copy such as “Maximum submitted” and refresh the public price. A personalized lead indicator requires an authenticated caller-specific endpoint agreed with Chris.
+An accepted maximum can leave the public price unchanged or let the current leader retain the lead through a counterbid. The returned UUID may identify a public record attributed to another bidder. Use success copy such as “Maximum submitted” and refresh the public price. The authenticated `/api/bids` endpoint provides the caller’s item list and lead status.
 
 ## Frontend example
 
@@ -114,3 +114,9 @@ Send ISO 8601 timestamps with UTC or explicit offsets. The start must be in the 
 | `PT409` | `Auction has changed` or `Only a finalized auction can be reset` | Refresh the current window and its finalization status. |
 | `PT503` | `Auction schedule is unavailable` | Show that the first schedule needs setup. |
 | `0A000` | `reset_auction requires READ COMMITTED isolation` | Report a server configuration error. |
+
+## My Bids
+
+Apply `20261201130000_my_bids.sql` before deploying the My Bids update. It adds the service-role-only `auction_bidder_items(p_bidder_id)` RPC. `/api/bids` verifies the bearer session and supplies the verified user ID; browser-supplied bidder IDs are ignored.
+
+The response contains one entry per item with a private maximum in the current auction, including submissions immediately outbid by proxy bidding. `amount` is the caller’s latest maximum and `current_bid` is the public price, both in cents for the account UI. Entries sort by the latest maximum update. Leader status uses maximum ranking and tie priority. The global auction schedule determines closing, and finalized results determine wins. `order_id` is null because this auction lifecycle does not create legacy orders. Prior cycles remain stored but do not appear after reset.
