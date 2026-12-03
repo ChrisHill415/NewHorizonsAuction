@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/supabase";
 import { requestApi } from "@/lib/client-api";
 import { useBidderAuth } from "./bidder-auth-provider";
+import { MyBidsProvider, MyMaxBid, useMyBids } from "./my-max-bids";
 
 const POLL_MS = 5000; // how often to check for a new price
 
@@ -48,8 +49,18 @@ function countdown(ms: number) {
 
 type Props = { itemId: string; minimumBid: number; bidIncrement: number };
 
-export function ItemBidBox({ itemId, minimumBid, bidIncrement }: Props) {
+export function ItemBidBox(props: Props) {
+  // Gives the box access to the signed-in bidder's own maximums.
+  return (
+    <MyBidsProvider>
+      <BidBoxInner {...props} />
+    </MyBidsProvider>
+  );
+}
+
+function BidBoxInner({ itemId, minimumBid, bidIncrement }: Props) {
   const { user, loading } = useBidderAuth();
+  const { reload: reloadMyBids } = useMyBids();
 
   const [loaded, setLoaded] = useState(false);
   const [highestBid, setHighestBid] = useState<number | null>(null);
@@ -187,6 +198,7 @@ export function ItemBidBox({ itemId, minimumBid, bidIncrement }: Props) {
         ok: true,
         text: `Maximum of ${usd(dollars)} submitted. We'll bid for you only as needed to keep you on top.`,
       });
+      reloadMyBids(); // show the new maximum right away
     }
     void refresh();
   }
@@ -213,6 +225,9 @@ export function ItemBidBox({ itemId, minimumBid, bidIncrement }: Props) {
           Live
         </p>
       </div>
+
+      {/* The signed-in bidder's own maximum (hidden when signed out) */}
+      <MyMaxBid itemId={itemId} />
 
       {/* Countdown / opens soon / closed */}
       {loaded && (
