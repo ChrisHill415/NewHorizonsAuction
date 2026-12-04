@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { normalizeSupabaseUrl } from "@/supabase-url";
 import { catalogItemPhotoUrl } from "@/item-photos";
 import { ITEM_CATEGORIES } from "@/item-categories";
+import { LiveBid, LivePricesProvider } from "./components/live-catalog-prices";
 
 type Item = {
   id: string;
@@ -27,12 +28,13 @@ const SORTS = {
   "price-desc": "Price: high to low",
 } as const;
 type SortKey = keyof typeof SORTS;
+
 // Friendly names shown to bidders. The keys must match the category
 // values saved on items (from item-categories.ts).
 const CATEGORY_LABELS: Record<string, string> = {
   "Stallion breeding": "Stallion Breedings",
-  "Saddles" : "Saddles",
-  "Tack & Gear" : "Tack & Gear",
+  Saddle: "Saddles",
+  "Tack & Gear": "Tack & Gear",
   "Other item": "Other Items",
 };
 
@@ -57,9 +59,10 @@ async function getItems(): Promise<Item[]> {
   return response.json();
 }
 
-// Current bid for every item in ONE request. Needs Alex to add the
-// get_catalog_prices() function. Until then this returns an empty map
-// and prices fall back to each item's minimum bid.
+// Current bid for every item in ONE request, used for the first page load
+// and for sorting. Needs Alex to add the get_catalog_prices() function.
+// Until then this returns an empty map; the live prices still fill in
+// from the browser right after the page loads.
 async function getCurrentBids(): Promise<Map<string, number>> {
   const bids = new Map<string, number>();
   try {
@@ -93,7 +96,7 @@ function catalogHref(category: string | undefined, sort: SortKey) {
   return query ? `/?${query}` : "/";
 }
 
-function ItemCard({ item, currentBid }: { item: Item; currentBid: number | null }) {
+function ItemCard({ item }: { item: Item }) {
   const photo = Array.isArray(item.image_urls) ? item.image_urls[0] : undefined;
   const photoUrl = photo ? catalogItemPhotoUrl(photo) : undefined;
 
@@ -125,14 +128,8 @@ function ItemCard({ item, currentBid }: { item: Item; currentBid: number | null 
         <h2 className="text-lg font-semibold leading-snug text-[#14213d]">{item.title}</h2>
 
         <div className="mt-auto flex items-end justify-between border-t border-slate-100 pt-3">
-          <div>
-            <p className="text-xs text-slate-500">
-              {currentBid === null ? "Starting bid" : "Current bid"}
-            </p>
-            <p className="text-xl font-semibold text-[#0f766e]">
-              {money(currentBid ?? item.minimum_bid)}
-            </p>
-          </div>
+          {/* Live: shows "Current bid" once someone bids, and updates as people bid */}
+          <LiveBid itemId={item.id} minimumBid={Number(item.minimum_bid)} />
           <div className="text-right">
             <p className="text-xs text-slate-500">Retail value</p>
             <p className="text-sm font-medium text-slate-600">{money(item.retail_value)}</p>
@@ -189,7 +186,7 @@ async function ItemGrid({ searchParams }: { searchParams: SearchParams }) {
   return (
     <>
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <nav aria-label="Browse by category" className="flex flex-wrap gap-2">
+        <nav aria-label="Browse by category" className="flex flex-wrap gap-2">
           <Link href={catalogHref(undefined, sort)} className={chip(!category)}>
             All Items
           </Link>
@@ -231,11 +228,17 @@ async function ItemGrid({ searchParams }: { searchParams: SearchParams }) {
           </Link>
         </p>
       ) : (
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {shown.map((item) => (
-            <ItemCard key={item.id} item={item} currentBid={currentBids.get(item.id) ?? null} />
-          ))}
-        </div>
+        // Keeps every tile's price up to date while the page is open.
+        <LivePricesProvider
+          itemIds={items.map((item) => item.id)}
+          initial={Object.fromEntries(currentBids)}
+        >
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {shown.map((item) => (
+              <ItemCard key={item.id} item={item} />
+            ))}
+          </div>
+        </LivePricesProvider>
       )}
     </>
   );
