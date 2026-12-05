@@ -1,5 +1,6 @@
 import {
   authorizeApprovedAdmin,
+  isAdminItemDeletionEnabled,
   jsonResponse,
   parseItemInput,
 } from "./shared";
@@ -45,8 +46,17 @@ export async function GET(request: Request) {
       );
     }
 
+    const deletionEnabled = isAdminItemDeletionEnabled();
+    const deletionMessage = deletionEnabled
+      ? ""
+      : "Draft deletion is disabled until the database safeguards are reviewed and both server-side deletion flags are enabled.";
+
     return jsonResponse(
-      { items: (data ?? []) as ItemRecord[] },
+      {
+        items: (data ?? []) as ItemRecord[],
+        deletionEnabled,
+        deletionMessage,
+      },
       200,
     );
   } catch (error) {

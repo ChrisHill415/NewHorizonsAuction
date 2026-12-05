@@ -17,14 +17,25 @@ type ManagedItem = {
   created_at: string;
 };
 
-type ApiResult = { items?: ManagedItem[]; message?: string };
+type ApiResult = {
+  items?: ManagedItem[];
+  message?: string;
+  deletionEnabled?: boolean;
+  deletionMessage?: string;
+};
 
 function ItemSection({
   title,
   items,
+  deletionEnabled,
+  deletingItemId,
+  onDelete,
 }: {
   title: string;
   items: ManagedItem[];
+  deletionEnabled: boolean;
+  deletingItemId: string | null;
+  onDelete: (item: ManagedItem) => void;
 }) {
   return (
     <section className="mt-8" aria-labelledby={`${title.toLowerCase()}-heading`}>
@@ -35,9 +46,24 @@ function ItemSection({
         {title} <span className="text-base font-normal text-stone-600">({items.length})</span>
       </h2>
       {items.length === 0 ? (
-        <p className="mt-3 rounded-lg border border-dashed border-stone-300 bg-white p-6 text-sm text-stone-700">
-          No {title.toLowerCase()} items.
-        </p>
+        <div className="mt-3 rounded-lg border border-dashed border-stone-300 bg-white p-6 text-sm text-stone-700">
+          {title === "Draft" ? (
+            <>
+              <p>No drafts yet. Drafts are private until you publish them.</p>
+              <Link
+                className="mt-3 inline-block font-semibold underline underline-offset-2"
+                href="/admin/items/new"
+              >
+                Add an item
+              </Link>
+            </>
+          ) : (
+            <p>
+              No published items yet. Publish a completed draft to add an item
+              to the public catalog.
+            </p>
+          )}
+        </div>
       ) : (
         <ul className="mt-4 divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
           {items.map((item) => (
@@ -51,15 +77,31 @@ function ItemSection({
                   {item.description || "No description yet"}
                 </p>
                 <p className="mt-1 text-xs text-stone-500">
-                  Created {new Date(item.created_at).toLocaleDateString()}
+                    Added {new Date(item.created_at).toLocaleDateString()}
                 </p>
               </div>
-              <Link
-                className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-lg border border-stone-400 px-4 py-2 text-sm font-semibold text-stone-900 hover:bg-stone-100"
-                href={`/admin/items/${encodeURIComponent(item.id)}`}
-              >
-                Edit item
-              </Link>
+              <div className="flex shrink-0 flex-wrap gap-2">
+                <Link
+                  className="inline-flex min-h-10 items-center justify-center rounded-lg border border-stone-400 px-4 py-2 text-sm font-semibold text-stone-900 hover:bg-stone-100"
+                  href={`/admin/items/${encodeURIComponent(item.id)}`}
+                >
+                  Edit item
+                </Link>
+                {item.status === "draft" && (
+                  <button
+                    className="inline-flex min-h-10 items-center justify-center rounded-lg border border-rose-300 px-4 py-2 text-sm font-semibold text-rose-800 enabled:hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
+                    disabled={!deletionEnabled || deletingItemId !== null}
+                    onClick={() => onDelete(item)}
+                    type="button"
+                  >
+                    {deletingItemId === item.id
+                      ? "Deleting…"
+                      : deletionEnabled
+                        ? "Delete"
+                        : "Deletion unavailable"}
+                  </button>
+                )}
+              </div>
             </li>
           ))}
         </ul>
@@ -72,6 +114,15 @@ export default function AdminItemsPage() {
   const { user, loading: authLoading } = useBidderAuth();
   const [items, setItems] = useState<ManagedItem[]>([]);
   const [loadingItems, setLoadingItems] = useState(true);
+  const [deletionEnabled, setDeletionEnabled] = useState(false);
+  const [deletionMessage, setDeletionMessage] = useState(
+    "Draft deletion is disabled until the live database dependencies are reviewed and the reviewed DELETE policy is enabled.",
+  );
+  const [deletingItemId, setDeletingItemId] = useState<string | null>(null);
+  const [deleteNotice, setDeleteNotice] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
   const [messageForUser, setMessageForUser] = useState<{
     userId: string;
     text: string;
@@ -112,16 +163,34 @@ export default function AdminItemsPage() {
           headers: { Authorization: `Bearer ${data.session.access_token}` },
           cache: "no-store",
         });
-        const result = (await response.json()) as ApiResult;
+        if (!response.headers.get("content-type")?.toLowerCase().includes("application/json")) {
+          throw new Error(
+            `The item list could not be loaded (HTTP ${response.status}). Try again, and contact support if the problem continues.`,
+          );
+        }
+        let result: ApiResult;
+        try {
+          result = (await response.json()) as ApiResult;
+        } catch {
+          throw new Error("The item list response was unreadable. Try again.");
+        }
         if (!response.ok) {
           if (response.status === 403) setVerifiedAdminUserId(null);
           throw new Error(
             result.message ?? "The item list could not be loaded.",
           );
         }
+        if (!Array.isArray(result.items)) {
+          throw new Error("The item list response was incomplete. Try again.");
+        }
         if (!active) return;
         setVerifiedAdminUserId(userId);
-        setItems(result.items ?? []);
+        setItems(result.items);
+        setDeletionEnabled(result.deletionEnabled === true);
+        setDeletionMessage(
+          result.deletionMessage ??
+            "Draft deletion is disabled until the live database dependencies are reviewed and the reviewed DELETE policy is enabled.",
+        );
         setMessageForUser(null);
       } catch (error) {
         if (!active) return;
@@ -143,6 +212,60 @@ export default function AdminItemsPage() {
     };
   }, [authLoading, user]);
 
+  async function deleteDraft(item: ManagedItem) {
+    if (
+      item.status !== "draft" ||
+      !deletionEnabled ||
+      !supabase ||
+      deletingItemId !== null
+    ) {
+      return;
+    }
+    if (!window.confirm(`Are you sure you want to delete ${item.title}?`)) {
+      return;
+    }
+
+    setDeletingItemId(item.id);
+    setDeleteNotice(null);
+    try {
+      const { data, error } = await supabase.auth.getSession();
+      if (error || !data.session) {
+        throw new Error("Your session has expired. Please sign in again.");
+      }
+
+      const response = await fetch(
+        `/api/admin/items/${encodeURIComponent(item.id)}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${data.session.access_token}` },
+          cache: "no-store",
+        },
+      );
+      const result = (await response.json()) as ApiResult;
+      if (!response.ok) {
+        throw new Error(result.message ?? "The draft could not be deleted.");
+      }
+
+      setItems((currentItems) =>
+        currentItems.filter((currentItem) => currentItem.id !== item.id),
+      );
+      setDeleteNotice({
+        kind: "success",
+        text: result.message ?? "Draft deleted successfully.",
+      });
+    } catch (error) {
+      setDeleteNotice({
+        kind: "error",
+        text:
+          error instanceof Error
+            ? error.message
+            : "The draft could not be deleted.",
+      });
+    } finally {
+      setDeletingItemId(null);
+    }
+  }
+
   const drafts = items.filter((item) => item.status === "draft");
   const published = items.filter((item) => item.status === "published");
 
@@ -158,15 +281,16 @@ export default function AdminItemsPage() {
               Item management
             </h1>
             <p className="mt-2 text-stone-700">
-              Return to drafts or edit items already in the catalog.
+              Drafts are private. Publishing a completed item makes it visible
+              in the public auction catalog.
             </p>
           </div>
           {isAdmin && (
             <Link
-              className="inline-flex min-h-11 items-center justify-center rounded-lg bg-stone-950 px-5 py-2.5 text-sm font-semibold text-white hover:bg-stone-800"
+              className="inline-flex min-h-11 items-center justify-center rounded-lg bg-stone-950 px-5 py-2.5 text-sm font-semibold !text-white hover:bg-stone-800"
               href="/admin/items/new"
             >
-              Add item
+              Add new item
             </Link>
           )}
         </header>
@@ -187,12 +311,53 @@ export default function AdminItemsPage() {
                 Sign in
               </Link>
             )}
+            {user && (
+              <button
+                className="mt-3 inline-block font-semibold underline underline-offset-2"
+                onClick={() => window.location.reload()}
+                type="button"
+              >
+                Try again
+              </button>
+            )}
           </div>
         )}
         {!loadingCurrentUserItems && !authLoading && isAdmin && (
           <>
-            <ItemSection title="Draft" items={drafts} />
-            <ItemSection title="Published" items={published} />
+            {deleteNotice && (
+              <p
+                className={`mt-6 rounded-lg border p-4 text-sm ${
+                  deleteNotice.kind === "success"
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                    : "border-rose-200 bg-rose-50 text-rose-900"
+                }`}
+                role={deleteNotice.kind === "success" ? "status" : "alert"}
+              >
+                {deleteNotice.text}
+              </p>
+            )}
+            {drafts.length > 0 && !deletionEnabled && (
+              <p
+                className="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"
+                role="status"
+              >
+                {deletionMessage}
+              </p>
+            )}
+            <ItemSection
+              title="Draft"
+              items={drafts}
+              deletionEnabled={deletionEnabled}
+              deletingItemId={deletingItemId}
+              onDelete={deleteDraft}
+            />
+            <ItemSection
+              title="Published"
+              items={published}
+              deletionEnabled={false}
+              deletingItemId={deletingItemId}
+              onDelete={deleteDraft}
+            />
           </>
         )}
       </div>
