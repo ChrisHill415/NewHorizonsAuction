@@ -1,276 +1,164 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
-import { normalizeSupabaseUrl } from "@/supabase-url";
-import { catalogItemPhotoUrl } from "@/item-photos";
-import { ITEM_CATEGORIES } from "@/item-categories";
-import { LiveBid, LivePricesProvider } from "./components/live-catalog-prices";
+import {
+  firstPhoto,
+  formatEasternLong,
+  getAuctionWindow,
+  getCurrentBids,
+  getItems,
+} from "@/lib/catalog-data";
+import { CatalogLive, ItemCard, WhyBand } from "@/app/components/catalog-item-card";
 
-type Item = {
-  id: string;
-  title: string;
-  description: string;
-  retail_value: number;
-  minimum_bid: number;
-  bid_increment: number;
-  image_urls: string[] | null;
-  donor_url: string | null;
-  status: string;
-  category: string | null;
-  created_at: string;
-};
+const button =
+  "px-8 py-3 text-xs font-semibold uppercase tracking-[0.2em] transition-colors";
 
-type SearchParams = Promise<{ category?: string; sort?: string }>;
+/* ---------- Hero: big photo background, headline, two buttons ---------- */
 
-const SORTS = {
-  newest: "Newest",
-  "price-asc": "Price: low to high",
-  "price-desc": "Price: high to low",
-} as const;
-type SortKey = keyof typeof SORTS;
+async function Hero() {
+  await connection();
+  const [items, win] = await Promise.all([getItems(), getAuctionWindow()]);
+  const photo = items.map(firstPhoto).find(Boolean);
 
-// Friendly names shown to bidders. The keys must match the category
-// values saved on items (from item-categories.ts).
-const CATEGORY_LABELS: Record<string, string> = {
-  "Stallion breeding": "Stallion Breedings",
-  Saddle: "Saddles",
-  "Tack & Gear": "Tack & Gear",
-  "Other item": "Other Items",
-};
+  let dates = "Auction dates coming soon";
+  if (win?.starts_at && win.ends_at && win.phase !== "unconfigured") {
+    if (win.phase === "closed" || win.finalized_at) dates = "Bidding has closed. Thank you!";
+    else if (win.phase === "upcoming") dates = `Bidding opens ${formatEasternLong(win.starts_at)}`;
+    else dates = `Bidding is open until ${formatEasternLong(win.ends_at)}`;
+  }
 
-const categoryLabel = (value: string) => CATEGORY_LABELS[value] ?? value;
-
-function supabaseConfig() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) throw new Error("Missing Supabase environment variables.");
-  return { base: normalizeSupabaseUrl(url), key };
+  return <HeroView photo={photo} dates={dates} />;
 }
 
-async function getItems(): Promise<Item[]> {
-  const { base, key } = supabaseConfig();
-  const response = await fetch(
-    `${base}/rest/v1/items?select=*&status=eq.published&order=created_at.desc`,
-    { headers: { apikey: key }, cache: "no-store" },
+function HeroView({ photo, dates }: { photo?: string; dates: string }) {
+  return (
+    <section className="relative isolate flex min-h-[520px] items-center justify-center overflow-hidden bg-[#050505] px-6 py-24 text-center text-white">
+      {photo && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={photo} alt="" aria-hidden="true" className="absolute inset-0 -z-10 h-full w-full object-cover opacity-40" />
+      )}
+      <div className="max-w-3xl">
+        <h1 className="text-4xl font-light leading-tight sm:text-6xl">
+          A Legacy of Love!! <span className="font-semibold">| The Audrey Grace Auction</span>
+        </h1>
+        <p className="mt-4 text-base text-slate-200 sm:text-lg">Every penny raised goes directly to the charity.</p>
+        <p className="mt-2 text-sm font-semibold uppercase tracking-[0.2em] text-[#80b9df]">{dates}</p>
+        <div className="mt-10 flex flex-col justify-center gap-4 sm:flex-row">
+          <Link
+            href={`/auctions?category=${encodeURIComponent("Stallion breeding")}#items`}
+            className={`${button} rounded-full bg-[#80b9df] text-[#050505]! hover:bg-white`}
+          >
+            View the Stallions
+          </Link>
+          <Link href="/auctions#items" className={`${button} rounded-full bg-white/20 text-white! hover:bg-white/40`}>
+            View the Items
+          </Link>
+        </div>
+      </div>
+    </section>
   );
-  if (!response.ok) {
-    throw new Error(`Supabase request failed (${response.status}): ${await response.text()}`);
-  }
-  return response.json();
 }
 
-// Current bid for every item in ONE request, used for the first page load
-// and for sorting. Needs Alex to add the get_catalog_prices() function.
-// Until then this returns an empty map; the live prices still fill in
-// from the browser right after the page loads.
-async function getCurrentBids(): Promise<Map<string, number>> {
-  const bids = new Map<string, number>();
-  try {
-    const { base, key } = supabaseConfig();
-    const response = await fetch(`${base}/rest/v1/rpc/get_catalog_prices`, {
-      method: "POST",
-      headers: { apikey: key, "Content-Type": "application/json" },
-      body: "{}",
-      cache: "no-store",
-    });
-    if (!response.ok) return bids;
-    const rows = (await response.json()) as { item_id: string; highest_bid: number | null }[];
-    for (const row of rows) {
-      if (row.highest_bid !== null) bids.set(row.item_id, Number(row.highest_bid));
-    }
-  } catch {
-    // Fall back to minimum bids.
-  }
-  return bids;
-}
+/* ---------- Featured items: the newest three ---------- */
 
-const money = (amount: number) =>
-  Number(amount).toLocaleString("en-US", { style: "currency", currency: "USD" });
-
-// Keeps the chosen category when you change the sort, and vice versa.
-function catalogHref(category: string | undefined, sort: SortKey) {
-  const params = new URLSearchParams();
-  if (category) params.set("category", category);
-  if (sort !== "newest") params.set("sort", sort);
-  const query = params.toString();
-  return query ? `/?${query}` : "/";
-}
-
-function ItemCard({ item }: { item: Item }) {
-  const photo = Array.isArray(item.image_urls) ? item.image_urls[0] : undefined;
-  const photoUrl = photo ? catalogItemPhotoUrl(photo) : undefined;
+async function Featured() {
+  await connection();
+  const [items, currentBids] = await Promise.all([getItems(), getCurrentBids()]);
+  const featured = items.slice(0, 3);
+  if (featured.length === 0) return null;
 
   return (
-    <Link
-      href={`/items/${item.id}`}
-      className="flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white hover:shadow-md"
-    >
-      <div className="aspect-square w-full bg-slate-200">
-        {photoUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={photoUrl} alt={item.title} loading="lazy" className="h-full w-full object-cover" />
-        ) : (
-          <div
-            aria-hidden="true"
-            className="flex h-full w-full items-center justify-center text-6xl font-semibold text-[#14213d]/25"
-          >
-            {item.title.charAt(0)}
-          </div>
-        )}
+    <section className="bg-[#f5f5f5] px-4 py-16 sm:px-8">
+      <h2 className="mb-2 text-center text-3xl font-light text-[#050505]">Featured Items</h2>
+      <p className="mb-10 text-center text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">
+        A few of this year&apos;s donations
+      </p>
+      <CatalogLive itemIds={featured.map((item) => item.id)} initial={Object.fromEntries(currentBids)}>
+        <div className="grid grid-cols-1 gap-x-2 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
+          {featured.map((item) => (
+            <ItemCard key={item.id} item={item} />
+          ))}
+        </div>
+      </CatalogLive>
+      <div className="mt-10 text-center">
+        <Link href="/auctions#items" className={`${button} inline-block bg-[#050505] text-white! hover:bg-[#14213d]`}>
+          See All Items
+        </Link>
       </div>
+    </section>
+  );
+}
 
-      <div className="flex flex-1 flex-col gap-3 p-4">
-        {item.category && (
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-            {categoryLabel(item.category)}
-          </p>
-        )}
-        <h2 className="text-lg font-semibold leading-snug text-[#14213d]">{item.title}</h2>
+/* ---------- Page ---------- */
 
-        <div className="mt-auto flex items-end justify-between border-t border-slate-100 pt-3">
-          {/* Live: shows "Current bid" once someone bids, and updates as people bid */}
-          <LiveBid itemId={item.id} minimumBid={Number(item.minimum_bid)} />
-          <div className="text-right">
-            <p className="text-xs text-slate-500">Retail value</p>
-            <p className="text-sm font-medium text-slate-600">{money(item.retail_value)}</p>
+export default function Home() {
+  return (
+    <main className="mx-auto min-h-screen max-w-[1280px] bg-white">
+      <Suspense fallback={<HeroView dates="" />}>
+        <Hero />
+      </Suspense>
+
+      {/* Welcome */}
+      <section className="px-6 py-20 text-center">
+        <h2 className="text-3xl font-light text-[#050505] sm:text-4xl">Welcome to the new home of the Audrey Grace Auction</h2>
+        <p className="mx-auto mt-6 max-w-2xl leading-relaxed text-slate-600">
+          New Website – Same Bidding Experience!
+          Celebrating 25 years of generosity from the horse industry to New Horizons 
+          for the development of the Audrey Grace House, a 
+          residential treatment center for children suffering from emotional, 
+          behavioral, attachment, and relationship issues resulting from abuse 
+          and neglect. 
+        </p>
+      </section>
+
+      <Suspense fallback={<p role="status" className="py-16 text-center text-slate-600">Loading featured items…</p>}>
+        <Featured />
+      </Suspense>
+
+      {/* How to bid */}
+      <section className="px-6 py-20">
+        <h2 className="text-center text-4xl font-light text-[#050505]">How to Bid</h2>
+        <p className="mt-3 text-center text-xs font-semibold uppercase tracking-[0.3em] text-slate-400">
+          Create an account | Bidding 101
+        </p>
+        <div className="mx-auto mt-10 grid max-w-5xl gap-6 md:grid-cols-2">
+          <div className="border border-slate-200 p-8 shadow-sm">
+            <h3 className="text-center text-sm font-semibold uppercase tracking-[0.15em] text-[#050505]">Create an Account</h3>
+            <p className="mt-4 text-sm leading-relaxed text-slate-600">
+              All users must register for a new account in order to bid in the Audrey Grace Auction. To do so click on the <strong>Register</strong> tab and set up a new account. This should not take more than a few minutes to do but we recommend you do this in advance of the auction for you are ready to bid.
+            </p>
+            <div className="mt-6 text-center">
+              <Link href="/register" className={`${button} inline-block bg-[#050505] text-white! hover:bg-[#14213d]`}>
+                Register
+              </Link>
+            </div>
+          </div>
+          <div className="border border-slate-200 p-8 shadow-sm">
+            <h3 className="text-center text-sm font-semibold uppercase tracking-[0.15em] text-[#050505]">Bidding 101</h3>
+            <ul className="mt-4 space-y-3 text-sm leading-relaxed text-slate-600">
+              <li>In order to bid on any item you must be logged in to your account. Do so under the <strong>Register</strong> page. </li>
+              <li>
+                Every item has a minimum starting bid as well as set bidding increments. In order to bid, once logged in simply enter your bid, and confirm the bid. Please be sure to refresh the browser often and each item have a refresh icon on the page so you can be sure you are seeing the most current bidding status. 
+              </li>
+              <li>This auction has proxy bidding enabled. This allows you to set a maximum you wish to pay for an item no have the system bid for you.  The system will bid only in the set increments if there is a valid registered bid placed against you. <strong>YOU WILL NOT PAY MORE FOR USING PROXY BIDDING.</strong> This simply allows you to avoid the stress of last minute bidding should you prefer.</li>
+              <li>All auctions will automatically close.</li>
+            </ul>
           </div>
         </div>
-        <p className="text-sm font-medium text-[#0f766e]">View &amp; bid →</p>
-      </div>
-    </Link>
-  );
-}
 
-async function ItemGrid({ searchParams }: { searchParams: SearchParams }) {
-  await connection();
-  const [{ category, sort: rawSort }, items, currentBids] = await Promise.all([
-    searchParams,
-    getItems(),
-    getCurrentBids(),
-  ]);
-  const sort: SortKey = rawSort && rawSort in SORTS ? (rawSort as SortKey) : "newest";
+        {/* Contact for bidding problems */}
+        <div className="mt-12 text-center">
+          <p className="text-lg text-slate-600">If you have any issues please contact us at:</p>
+          <a
+            href="mailto:Info@audreygraceauction.com"
+            className="mt-4 inline-block text-lg font-semibold text-slate-700 underline hover:text-[#050505]"
+          >
+            Info@audreygraceauction.com
+          </a>
+        </div>
+      </section>
 
-  if (items.length === 0) {
-    return (
-      <p className="rounded-lg border border-dashed border-slate-300 p-10 text-center text-slate-600">
-        No items yet. Published items will show up here.
-      </p>
-    );
-  }
-
-  // The admin form's categories, plus any other category already saved on an item.
-  const categories = Array.from(
-    new Set<string>([
-      ...ITEM_CATEGORIES,
-      ...items.map((item) => item.category).filter((c): c is string => Boolean(c)),
-    ]),
-  );
-
-  const priceOf = (item: Item) => currentBids.get(item.id) ?? Number(item.minimum_bid);
-
-  const shown = items
-    .filter((item) => !category || item.category === category)
-    .sort((a, b) => {
-      if (sort === "price-asc") return priceOf(a) - priceOf(b);
-      if (sort === "price-desc") return priceOf(b) - priceOf(a);
-      return 0; // newest: already ordered by the database
-    });
-
-  const chip = (active: boolean) =>
-    `rounded-full border px-4 py-2 text-sm font-medium ${
-      active
-        ? "border-[#14213d] bg-[#14213d] text-white!"
-        : "border-slate-300 bg-white text-[#14213d] hover:border-[#14213d]"
-    }`;
-
-  return (
-    <>
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <nav aria-label="Browse by category" className="flex flex-wrap gap-2">
-          <Link href={catalogHref(undefined, sort)} className={chip(!category)}>
-            All Items
-          </Link>
-          {categories.map((c) => (
-            <Link key={c} href={catalogHref(c, sort)} className={chip(category === c)}>
-              {categoryLabel(c)}
-            </Link>
-          ))}
-        </nav>
-
-        <nav aria-label="Sort items" className="flex flex-wrap items-center gap-3 text-sm">
-          <span className="text-slate-500">Sort:</span>
-          {(Object.keys(SORTS) as SortKey[]).map((key) => (
-            <Link
-              key={key}
-              href={catalogHref(category, key)}
-              className={
-                sort === key
-                  ? "font-semibold text-[#14213d] underline"
-                  : "text-slate-600 hover:underline"
-              }
-            >
-              {SORTS[key]}
-            </Link>
-          ))}
-        </nav>
-      </div>
-
-      <p className="mb-6 text-slate-600">
-        Showing {shown.length} of {items.length} {items.length === 1 ? "item" : "items"}
-        {category ? ` in ${categoryLabel(category)}` : ""}
-      </p>
-
-      {shown.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-slate-300 p-10 text-center text-slate-600">
-          No items in this category yet.{" "}
-          <Link href={catalogHref(undefined, sort)} className="underline">
-            See all items
-          </Link>
-        </p>
-      ) : (
-        // Keeps every tile's price up to date while the page is open.
-        <LivePricesProvider
-          itemIds={items.map((item) => item.id)}
-          initial={Object.fromEntries(currentBids)}
-        >
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {shown.map((item) => (
-              <ItemCard key={item.id} item={item} />
-            ))}
-          </div>
-        </LivePricesProvider>
-      )}
-    </>
-  );
-}
-
-function GridSkeleton() {
-  return (
-    <>
-      <p role="status" className="mb-6 text-slate-600">Loading auction items…</p>
-      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {Array.from({ length: 8 }).map((_, index) => (
-          <div
-            key={index}
-            className="aspect-[3/4] animate-pulse rounded-lg border border-slate-200 bg-white"
-          />
-        ))}
-      </div>
-    </>
-  );
-}
-
-export default function Home({ searchParams }: { searchParams: SearchParams }) {
-  return (
-    <main className="min-h-screen bg-[#eef2f6]">
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
-        <h1 className="mb-6 text-2xl font-semibold text-[#14213d] sm:text-3xl">
-          New Horizons Auction
-        </h1>
-        <Suspense fallback={<GridSkeleton />}>
-          <ItemGrid searchParams={searchParams} />
-        </Suspense>
-      </div>
+      <WhyBand />
     </main>
   );
 }

@@ -93,7 +93,7 @@ export function SiteHeader() {
   return (
     <header className="site-header">
       <div className="site-header-inner">
-        <Link href="/" className="brand" aria-label="New Horizons Auction home">
+        <Link href="/" className="brand" aria-label="Audrey Grace Auction home">
           <AuctionWordmark />
         </Link>
         <nav aria-label="Account navigation">
@@ -102,7 +102,23 @@ export function SiteHeader() {
             className="nav-link"
             aria-current={pathname === "/" ? "page" : undefined}
           >
-            Catalog
+            Home
+          </Link>
+          <Link
+            href="/about"
+            className="nav-link"
+            aria-current={pathname === "/about" ? "page" : undefined}
+          >
+            About the Auction
+          </Link>
+          <Link
+            href="/auctions"
+            className="nav-link"
+            aria-current={
+              pathname === "/auctions" || pathname.startsWith("/items/") ? "page" : undefined
+            }
+          >
+            Auctions
           </Link>
           {!isHydrated || loading ? (
             <span className="nav-status">Checking session…</span>

@@ -124,3 +124,32 @@ export function LiveBid({ itemId, minimumBid }: { itemId: string; minimumBid: nu
     </div>
   );
 }
+/** One-line version for the catalog tiles: "Current Bid: $X" / "Starting Bid: $Y". */
+export function LiveBidInline({ itemId, minimumBid }: { itemId: string; minimumBid: number }) {
+  const current = useContext(PricesContext)[itemId] ?? null;
+  const [flash, setFlash] = useState(false);
+  const previous = useRef(current);
+
+  useEffect(() => {
+    if (previous.current !== current && current !== null) {
+      setFlash(true);
+      const t = setTimeout(() => setFlash(false), 1500);
+      previous.current = current;
+      return () => clearTimeout(t);
+    }
+    previous.current = current;
+  }, [current]);
+
+  return (
+    <p aria-live="polite" className="text-sm text-slate-500">
+      {current === null ? "Starting Bid: " : "Current Bid: "}
+      <span
+        className={`font-semibold transition-colors duration-500 ${
+          flash ? "text-amber-600" : current === null ? "text-slate-600" : "text-[#0f766e]"
+        }`}
+      >
+        {money(current ?? minimumBid)}
+      </span>
+    </p>
+  );
+}
