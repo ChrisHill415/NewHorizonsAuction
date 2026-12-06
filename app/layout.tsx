@@ -6,7 +6,7 @@ import { BidderAuthProvider } from "./components/bidder-auth-provider";
 import { SiteHeader } from "./components/site-header";
 
 export const metadata: Metadata = {
-  title: "New Horizons Auction",
+  title: "Audrey Grace Auction",
   description:
     "Browse the New Horizons auction catalog. Register or sign in to your bidder account.",
 };
@@ -23,7 +23,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             fallback={
               <header className="site-header" aria-hidden="true">
                 <div className="site-header-inner">
-                  <span className="brand">New Horizons Auction</span>
+                  <span className="brand">Audrey Grace Auction</span>
                 </div>
               </header>
             }

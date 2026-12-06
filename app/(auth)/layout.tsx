@@ -13,7 +13,6 @@ export default function AccountLayout({ children }: { children: React.ReactNode 
             <h2>A tradition of giving.<br />A brighter tomorrow.</h2>
             <p>Join a community that turns a love of horses into hope for children.</p>
             <div className="intro-rule" />
-            <span className="intro-note">A little generosity goes a long way.</span>
           </div>
         </aside>
         {children}

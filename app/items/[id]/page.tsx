@@ -82,7 +82,7 @@ export default function ItemPage({
 }) {
   return (
     <main className="auction-shell">
-      <Link href="/">← Back to catalog</Link>
+      <Link href="/auctions">← Back to all items</Link>
       <Suspense fallback={<p role="status">Loading item…</p>}>
         <ItemDetails params={params} />
       </Suspense>

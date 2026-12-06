@@ -27,7 +27,7 @@ export function MyBids() {
     {loading ? <p role="status">Checking your session…</p> : !user ? <Link className="auction-button" href="/login?next=/bids">Sign in to view your bids</Link> : <>
       {error && <p className="auction-alert" role="alert">{error} <button onClick={() => void load()}>Try again</button></p>}
       {!bids && !error && <p role="status">Loading your bids…</p>}
-      {bids?.length === 0 && <p>You haven’t placed any bids yet. <Link href="/">Browse the catalog</Link></p>}
+      {bids?.length === 0 && <p>You haven’t placed any bids yet. <Link href="/auctions">Browse the auction</Link></p>}
       <div className="auction-grid">{bids?.map(bid => <article className="auction-card" key={bid.id}><div className="auction-card-body">
         <h2><Link href={`/items/${bid.item_id}`}>{bid.item_title}</Link></h2>
         <p>Your maximum bid: <strong>{money(bid.amount)}</strong></p>
