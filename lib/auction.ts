@@ -27,6 +27,7 @@ export type BidHistory = {
   id: string;
   item_id: string;
   item_title: string;
+  image_url: string | null;
   amount: number;
   current_bid: number;
   created_at: string;

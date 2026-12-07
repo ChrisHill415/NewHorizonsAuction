@@ -25,6 +25,7 @@ const json = (data: unknown, status = 200) => Response.json(data, { status });
 beforeEach(() => {
   Object.assign(process.env, {
     NEXT_PUBLIC_SUPABASE_URL: 'https://db.example.com', SUPABASE_SERVICE_ROLE_KEY: 'test-server-key',
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'test-publishable-key',
     SITE_URL: 'https://auction.example.com', EMAIL_FROM: 'Auction <auction@example.com>', EMAIL_REPLY_TO: 'help@example.com',
     RESEND_API_KEY: 're_test_only', CRON_SECRET: 'test-cron-secret', RESEND_WEBHOOK_SECRET: `whsec_${signatureSecret}`,
     PAYPAL_PAYMENT_URL: '',
@@ -174,6 +175,12 @@ test('bid history uses the live proxy records for the verified bidder', async ()
     current_bid: 5100, created_at: '2026-01-01T00:00:00Z', outcome: 'leading', order_id: null }];
   respond = call => {
     if (call.url.pathname.endsWith('/user')) return userResponse();
+    if (call.url.pathname === '/rest/v1/items') {
+      assert.equal(new Headers(call.init.headers).get('apikey'), 'test-publishable-key');
+      assert.equal(call.url.searchParams.get('select'), 'id,image_urls');
+      assert.equal(call.url.searchParams.get('id'), `in.(${itemId})`);
+      return json([{ id: itemId, image_urls: ['https://example.com/grooming-kit.jpg'] }]);
+    }
     assert.equal(call.url.pathname, '/rest/v1/rpc/auction_bidder_items');
     assert.deepEqual(JSON.parse(String(call.init.body)), { p_bidder_id: userId });
     return json(bids);
@@ -181,7 +188,7 @@ test('bid history uses the live proxy records for the verified bidder', async ()
   const response = await bidHistory(authed('/api/bids?bidder_id=another-bidder'));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await response.json(), { bids });
+  assert.deepEqual(await response.json(), { bids: bids.map(bid => ({ ...bid, image_url: 'https://example.com/grooming-kit.jpg' })) });
 });
 
 test('bid history reports database failures instead of an empty history', async () => {
