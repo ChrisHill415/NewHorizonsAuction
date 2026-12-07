@@ -49,8 +49,7 @@ export async function GET(request: Request) {
     const deletionEnabled = isAdminItemDeletionEnabled();
     const deletionMessage = deletionEnabled
       ? ""
-      : "Draft deletion is disabled until the database safeguards are reviewed and both server-side deletion flags are enabled.";
-
+      : "Item deletion is disabled until the database safeguards are reviewed and both server-side deletion flags are enabled.";
     return jsonResponse(
       {
         items: (data ?? []) as ItemRecord[],

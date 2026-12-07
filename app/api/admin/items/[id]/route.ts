@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import {
   authorizeApprovedAdmin,
   isAdminItemDeletionEnabled,
@@ -125,7 +126,7 @@ export async function DELETE(
     return jsonResponse(
       {
         message:
-          "Draft deletion is disabled until the live database dependencies are reviewed and verified.",
+          "Item deletion is disabled until the live database dependencies are reviewed and verified.",
       },
       503,
     );
@@ -148,9 +149,9 @@ export async function DELETE(
       );
     }
     if (!item) return jsonResponse({ message: "Auction item not found." }, 404);
-    if (item.status !== "draft") {
+    if (item.status !== "draft" && item.status !== "published") {
       return jsonResponse(
-        { message: "Published items must be moved to draft before deletion." },
+        { message: "Only draft or published items can be deleted." },
         409,
       );
     }
@@ -159,7 +160,7 @@ export async function DELETE(
       .from("items")
       .delete()
       .eq("id", id)
-      .eq("status", "draft")
+      .in("status", ["draft", "published"])
       .select("id")
       .maybeSingle();
 
@@ -176,7 +177,7 @@ export async function DELETE(
       return jsonResponse(
         {
           message:
-            "The database did not delete this draft. Check the reviewed DELETE permission and RLS policy.",
+            "The database did not delete this item. Check the reviewed DELETE permission and RLS policy.",
         },
         400,
       );
@@ -185,14 +186,23 @@ export async function DELETE(
       return jsonResponse(
         {
           message:
-            "The item is no longer an eligible draft. Refresh the list and try again.",
+            "The item is no longer eligible for deletion. Refresh the list and try again.",
         },
         409,
       );
     }
 
+    revalidatePath("/", "page");
+    revalidatePath("/admin/items", "page");
+
     return jsonResponse(
-      { id: deletedItem.id, message: "Draft deleted successfully." },
+      {
+        id: deletedItem.id,
+        message:
+          item.status === "published"
+            ? "Published item deleted successfully."
+            : "Draft deleted successfully.",
+      },
       200,
     );
   } catch (error) {

@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { supabase } from "@/supabase";
 import { useBidderAuth } from "../../components/bidder-auth-provider";
+import { confirmItemDeletion } from "./deletion";
 
 type ManagedItem = {
   id: string;
@@ -71,13 +73,13 @@ function ItemSection({
               className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6"
               key={item.id}
             >
-              <div>
+              <div className="min-w-0">
                 <h3 className="font-semibold text-stone-950">{item.title}</h3>
                 <p className="mt-1 line-clamp-2 text-sm text-stone-600">
                   {item.description || "No description yet"}
                 </p>
                 <p className="mt-1 text-xs text-stone-500">
-                    Added {new Date(item.created_at).toLocaleDateString()}
+                  Added {new Date(item.created_at).toLocaleDateString()}
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap gap-2">
@@ -87,20 +89,17 @@ function ItemSection({
                 >
                   Edit item
                 </Link>
-                {item.status === "draft" && (
-                  <button
-                    className="inline-flex min-h-10 items-center justify-center rounded-lg border border-rose-300 px-4 py-2 text-sm font-semibold text-rose-800 enabled:hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
-                    disabled={!deletionEnabled || deletingItemId !== null}
-                    onClick={() => onDelete(item)}
-                    type="button"
-                  >
-                    {deletingItemId === item.id
-                      ? "Deleting…"
-                      : deletionEnabled
-                        ? "Delete"
-                        : "Deletion unavailable"}
-                  </button>
-                )}
+                {deletionEnabled &&
+                  (item.status === "draft" || item.status === "published") && (
+                    <button
+                      className="inline-flex min-h-10 items-center justify-center rounded-lg border border-rose-300 px-4 py-2 text-sm font-semibold text-rose-800 enabled:hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
+                      disabled={deletingItemId !== null}
+                      onClick={() => onDelete(item)}
+                      type="button"
+                    >
+                      {deletingItemId === item.id ? "Deleting…" : "Delete"}
+                    </button>
+                  )}
               </div>
             </li>
           ))}
@@ -111,12 +110,13 @@ function ItemSection({
 }
 
 export default function AdminItemsPage() {
+  const router = useRouter();
   const { user, loading: authLoading } = useBidderAuth();
   const [items, setItems] = useState<ManagedItem[]>([]);
   const [loadingItems, setLoadingItems] = useState(true);
   const [deletionEnabled, setDeletionEnabled] = useState(false);
   const [deletionMessage, setDeletionMessage] = useState(
-    "Draft deletion is disabled until the live database dependencies are reviewed and the reviewed DELETE policy is enabled.",
+    "Item deletion is disabled until the live database dependencies are reviewed and the reviewed DELETE policy is enabled.",
   );
   const [deletingItemId, setDeletingItemId] = useState<string | null>(null);
   const [deleteNotice, setDeleteNotice] = useState<{
@@ -189,7 +189,7 @@ export default function AdminItemsPage() {
         setDeletionEnabled(result.deletionEnabled === true);
         setDeletionMessage(
           result.deletionMessage ??
-            "Draft deletion is disabled until the live database dependencies are reviewed and the reviewed DELETE policy is enabled.",
+            "Item deletion is disabled until the live database dependencies are reviewed and the reviewed DELETE policy is enabled.",
         );
         setMessageForUser(null);
       } catch (error) {
@@ -212,16 +212,9 @@ export default function AdminItemsPage() {
     };
   }, [authLoading, user]);
 
-  async function deleteDraft(item: ManagedItem) {
-    if (
-      item.status !== "draft" ||
-      !deletionEnabled ||
-      !supabase ||
-      deletingItemId !== null
-    ) {
-      return;
-    }
-    if (!window.confirm(`Are you sure you want to delete ${item.title}?`)) {
+  async function deleteItem(item: ManagedItem) {
+    if (!deletionEnabled || !supabase || deletingItemId !== null) return;
+    if (!confirmItemDeletion(item, (message) => window.confirm(message))) {
       return;
     }
 
@@ -243,7 +236,7 @@ export default function AdminItemsPage() {
       );
       const result = (await response.json()) as ApiResult;
       if (!response.ok) {
-        throw new Error(result.message ?? "The draft could not be deleted.");
+        throw new Error(result.message ?? "The item could not be deleted.");
       }
 
       setItems((currentItems) =>
@@ -251,15 +244,16 @@ export default function AdminItemsPage() {
       );
       setDeleteNotice({
         kind: "success",
-        text: result.message ?? "Draft deleted successfully.",
+        text: result.message ?? "Item deleted successfully.",
       });
+      router.refresh();
     } catch (error) {
       setDeleteNotice({
         kind: "error",
         text:
           error instanceof Error
             ? error.message
-            : "The draft could not be deleted.",
+            : "The item could not be deleted.",
       });
     } finally {
       setDeletingItemId(null);
@@ -336,7 +330,7 @@ export default function AdminItemsPage() {
                 {deleteNotice.text}
               </p>
             )}
-            {drafts.length > 0 && !deletionEnabled && (
+            {items.length > 0 && !deletionEnabled && (
               <p
                 className="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"
                 role="status"
@@ -349,14 +343,14 @@ export default function AdminItemsPage() {
               items={drafts}
               deletionEnabled={deletionEnabled}
               deletingItemId={deletingItemId}
-              onDelete={deleteDraft}
+              onDelete={deleteItem}
             />
             <ItemSection
               title="Published"
               items={published}
-              deletionEnabled={false}
+              deletionEnabled={deletionEnabled}
               deletingItemId={deletingItemId}
-              onDelete={deleteDraft}
+              onDelete={deleteItem}
             />
           </>
         )}
