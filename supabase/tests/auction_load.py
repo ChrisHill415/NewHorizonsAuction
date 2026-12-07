@@ -1,10 +1,12 @@
 """Exercise real concurrent RPC transactions on the runner's socket-only cluster."""
 
 import argparse
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import re
 import statistics
 import subprocess
 import time
@@ -78,26 +80,40 @@ class LocalDatabase:
         self.wait_until(f"exists (select 1 from pg_stat_activity where application_name = '{name}' and {condition})")
 
 
-def timed_bid(db, item, bidder, amount, allow_too_low=False):
+def timed_bid(db, item, bidder, amount):
     start = time.monotonic()
+    failure = None
     try:
         result = db.run(bid_sql(item, bidder, amount))
         UUID(result)
-        accepted = True
-    except AssertionError as error:
-        if not allow_too_low or '22023: Bid must be at least 1010' not in str(error):
-            raise
-        accepted = False
-    return accepted, (time.monotonic() - start) * 1000
+        outcome = 'accepted'
+    except (AssertionError, ValueError, OSError, subprocess.TimeoutExpired) as error:
+        if re.search(r'ERROR: +22023: Bid must be at least 1010(?:\.0+)?$', str(error), re.MULTILINE):
+            outcome = 'too_low'
+        elif re.search(r'ERROR: +PT410: Auction is closed$', str(error), re.MULTILINE):
+            outcome = 'closed'
+        else:
+            outcome = 'failure'
+            failure = str(error)
+    return outcome, (time.monotonic() - start) * 1000, failure
 
 
-def report(name, results, elapsed):
-    durations = sorted(duration for _, duration in results)
-    accepted = sum(accepted for accepted, _ in results)
+def run_burst(pool, db, name, bids, *, accepted, too_low=0, closed=0):
+    start = time.monotonic()
+    pending = [pool.submit(timed_bid, db, item, bidder, amount) for item, bidder, amount in bids]
+    results = [future.result() for future in pending]
+    elapsed = time.monotonic() - start
+    durations = sorted(duration for _, duration, _ in results)
+    counts = Counter(outcome for outcome, _, _ in results)
     p95 = durations[(95 * len(durations) - 1) // 100]
-    print(f'{name}: {len(results)} attempts, {accepted} accepted, {len(results) - accepted} expected rejections, '
-          f'{len(results) / elapsed:.1f} attempts/s, median {statistics.median(durations):.1f} ms, '
+    print(f'{name}: {len(results)} attempts, {counts["accepted"]} accepted, '
+          f'{counts["too_low"]} below minimum, {counts["closed"]} closed, {counts["failure"]} unexpected failures, '
+          f'{len(results) / elapsed:.1f} attempts/s, mean {statistics.mean(durations):.1f} ms, '
           f'p95 {p95:.1f} ms, max {max(durations):.1f} ms', flush=True)
+    assert not counts['failure'], next((error for _, _, error in results if error), None)
+    assert (counts['accepted'], counts['too_low'], counts['closed']) == (accepted, too_low, closed), (
+        f'{name}: expected {accepted} accepted, {too_low} below minimum and {closed} closed'
+    )
 
 
 def contend(db, pairs, contenders, workers):
@@ -119,17 +135,14 @@ def contend(db, pairs, contenders, workers):
     """)
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        start = time.monotonic()
-        hot = list(pool.map(lambda bidder: timed_bid(db, hot_item, bidder, 1000, allow_too_low=True), bidder_ids))
-        report('Hot item with equal maximums', hot, time.monotonic() - start)
-        assert sum(accepted for accepted, _ in hot) == 1
-
-        start = time.monotonic()
-        pending = [pool.submit(timed_bid, db, item, bidder, 500)
-                   for item in pair_items for bidder in (first, second)]
-        raises = [future.result() for future in pending]
-        report('Simultaneous raises across items', raises, time.monotonic() - start)
-        assert all(accepted for accepted, _ in raises)
+        db.run("update public.auction_settings set ends_at = clock_timestamp() + interval '5 seconds'")
+        run_burst(pool, db, 'Hot item with equal maximums',
+                  [(hot_item, bidder, 1000) for bidder in bidder_ids], accepted=1, too_low=contenders - 1)
+        run_burst(pool, db, 'Simultaneous raises across items',
+                  [(item, bidder, 500) for item in pair_items for bidder in (first, second)], accepted=pairs * 2)
+    seconds_left = float(db.run('select extract(epoch from ends_at - clock_timestamp()) from public.auction_settings'))
+    assert seconds_left > 0, 'Pre-close bursts must finish before the cutoff'
+    print(f'Both bursts completed with {seconds_left:.2f} seconds before cutoff', flush=True)
 
     # Each pair has four public records and two private maxima. Only the
     # earlier $500 maximum can lead. A leader switch queues exactly one event.
@@ -177,22 +190,21 @@ def contend(db, pairs, contenders, workers):
     return pairs + 1
 
 
-def race_deadline(db, item_count):
+def race_deadline(db, item_count, workers):
     early_item, blocked_item = uuid(15_000), uuid(15_001)
     early_bidder, waiting_bidder, blocked_bidder = uuid(16_000), uuid(16_001), uuid(16_002)
     db.run(f"""
         insert into auth.users values ('{early_bidder}'), ('{waiting_bidder}'), ('{blocked_bidder}');
         insert into public.items values ('{early_item}', 'published', 100, 10), ('{blocked_item}', 'published', 100, 10);
         {bid_sql(blocked_item, early_bidder, 250)}
-        reset role;
-        update public.auction_settings set ends_at = clock_timestamp() + interval '3 seconds';
     """)
-    with db.session('early-bid', f"begin; {bid_sql(early_item, early_bidder, 250)} select pg_sleep(5); commit;") as early:
+    db.wait_until("(select ends_at - clock_timestamp() <= interval '1 second' from public.auction_settings)")
+    with db.session('early-bid', f"begin; {bid_sql(early_item, early_bidder, 250)} select pg_sleep(3); commit;") as early:
         db.wait_for_session('early-bid', "wait_event = 'PgSleep'")
         with db.session('hold-foreign-key', f"""
             begin;
             select id from auth.users where id = '{blocked_bidder}' for update;
-            select pg_sleep(5);
+            select pg_sleep(3);
             commit;
         """) as user_lock:
             db.wait_for_session('hold-foreign-key', "wait_event = 'PgSleep'")
@@ -212,6 +224,11 @@ def race_deadline(db, item_count):
                     db.finish(write, 'PT410: Auction is closed')
                     assert sorted((db.finish(closer), db.finish(repeat))) == ['f', 't']
 
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        run_burst(pool, db, 'Post-close bids across two items',
+                  [(item, waiting_bidder, 350) for _ in range(workers) for item in (early_item, blocked_item)],
+                  accepted=0, closed=workers * 2)
+
     assert db.run(f"""
         select (select count(*) = {item_count + 2} from auction_internal.results)
           and (select count(*) = {item_count + 2} from auction_internal.notification_events where event_type = 'winner')
@@ -225,13 +242,17 @@ def race_deadline(db, item_count):
             where item_id in ('{early_item}', '{blocked_item}') and event_type = 'outbid')
           and not exists (
             select 1 from auction_internal.results as result
-            where result.winning_bidder_id is distinct from (
+            left join auction_internal.notification_events as event
+              on event.event_type = 'winner' and event.auction_id = result.auction_id and event.item_id = result.item_id
+            where event.recipient_id is distinct from result.winning_bidder_id
+              or event.public_price is distinct from result.final_price
+              or result.winning_bidder_id is distinct from (
               select bidder_id from public.bidder_max_bids where item_id = result.item_id
               order by max_amount desc, priority_order limit 1
             ) or result.final_price is distinct from (select max(amount) from public.bids where item_id = result.item_id)
           )
     """) == 't'
-    print('PASS: Pre-deadline bid included, two lock-delayed bids rolled back, two finalizers produced one result set')
+    print('PASS: Final-second bid included, two lock-delayed bids rolled back, two finalizers produced one result set')
 
 
 if __name__ == '__main__':
@@ -242,6 +263,7 @@ if __name__ == '__main__':
     parser.add_argument('--workers', type=int, default=24, choices=range(2, 65), metavar='2-64')
     args = parser.parse_args()
     database = LocalDatabase(args.socket)
-    print(f'Local load with {args.workers} concurrent clients; times include psql process and socket connection')
+    print(f'Local load with up to {args.workers} concurrent clients; times include psql process and socket connection',
+          flush=True)
     published = contend(database, args.pairs, args.contenders, args.workers)
-    race_deadline(database, published)
+    race_deadline(database, published, args.workers)

@@ -6,6 +6,7 @@ Use the existing Supabase client and the bidder's Auth session. The catalog alre
 | --- | --- | --- | --- |
 | `place_bid` | `p_item_id` UUID, `p_amount` numeric USD private maximum | Signed-in bidder | UUID string for the resulting public bid record. The RPC derives the submitting bidder from the session. |
 | `get_bid_price` | `p_item_id` UUID | Public | `[{ highest_bid: 160 }]` for a published item with activity, `[{ highest_bid: null }]` for an untouched published item, or `[]` for an unknown or unpublished item. |
+| `get_catalog_prices` | No arguments | Public | One `{ item_id, highest_bid }` row per published item in the current auction. `highest_bid` is numeric USD or `null`. |
 | `get_bid_history` | `p_item_id` UUID | Public | Array of `{ amount, created_at }` rows for the current auction on a published item. Newest first. |
 | `get_auction_window` | No arguments | Public | One row with `starts_at`, `ends_at`, `server_now`, `phase`, `finalized_at`, and `auction_id`. Timestamps are absolute instants. The phase is `unconfigured`, `upcoming`, `open`, or `closed`. |
 
@@ -26,6 +27,28 @@ const { data, error } = await supabase
 Label the bid field **Maximum bid**. When `highest_bid` is null, the minimum submission is `items.minimum_bid`. Otherwise it is `highest_bid + items.bid_increment`. Compute display arithmetic in cents and refresh after submission or a stale minimum error. The same bidder must also exceed their own stored maximum. If the minimum exceeds the provisional $1,000,000 cap, no further bid can be accepted.
 
 An accepted maximum can leave the public price unchanged or let the current leader retain the lead through a counterbid. The returned UUID may identify a public record attributed to another bidder. Use success copy such as “Maximum submitted” and refresh the public price. The authenticated `/api/bids` endpoint provides the caller’s item list and lead status.
+
+## Catalog prices for Anum
+
+The Home and Auctions pages already use this call for initial price reads. The live catalog calls the same RPC from the browser.
+
+```ts
+const { data, error } = await supabase.rpc("get_catalog_prices");
+// data: [{ item_id: "00000000-0000-0000-0000-000000000411", highest_bid: 310 },
+//        { item_id: "00000000-0000-0000-0000-000000000413", highest_bid: null }]
+```
+
+The equivalent Data API request is `POST /rest/v1/rpc/get_catalog_prices` with body `{}` and the usual publishable API key or session headers. Key the rows by item ID. Their order is unspecified. Use the item's starting minimum when `highest_bid` is `null`. An empty published catalog returns `[]`. Rows contain only the two documented fields. Closed-auction prices stay visible until reset, when published listings start with `null` for the new cycle. Each response uses one database snapshot.
+
+| Error | Handling |
+| --- | --- |
+| `PGRST202` (HTTP 404) | Verify the migration in the configured project and refresh the PostgREST schema cache if the signature is stale. Send no RPC arguments. |
+| `42501` (HTTP 401 or 403) | Verify the caller role and RPC grants. `anon` and `authenticated` have execute access. |
+| Network error, timeout, or unexpected 5xx | Keep the last successful prices and retry on a later refresh. A successful `null` price means the item has no bids in this cycle. |
+
+Prices can change between reads, so keep periodic polling for other bidders' updates with the current UI. The fallback requests one price per displayed item every 15 seconds, or roughly `4 × N` calls per visible client per minute for `N` displayed items. The batch makes one call per refresh, or roughly 12 calls per minute at the existing five-second interval. At the same interval the batch replaces `N` requests with one. The client also refreshes on return to the tab, and a page reload retries the batch path after a previous fallback.
+
+Apply [the catalog migration](migrations/20261206120000_catalog_prices.sql) after both lifecycle migrations. In an isolated Supabase environment, verify that anonymous and signed-in calls return the same two-field shape and every published item fits within the configured Data API row limit. Then confirm in a browser that Home and Auctions use the batch path and that an item without bids shows its starting minimum. [PostgREST error and HTTP mapping](https://docs.postgrest.org/en/stable/references/errors.html)
 
 ## Frontend example
 

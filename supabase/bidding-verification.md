@@ -7,7 +7,7 @@ Run from the repository root with Bash, Python 3, and PostgreSQL tooling on PATH
 ```bash
 bash supabase/tests/run_local_tests.sh
 bash supabase/tests/run_local_tests.sh sql
-bash supabase/tests/run_local_tests.sh all --pairs 256 --contenders 128 --workers 32
+bash supabase/tests/run_local_tests.sh all --pairs 256 --contenders 128 --workers 48
 ```
 
 The runner starts a fresh socket-only PostgreSQL cluster in a private temporary directory, creates separate disposable databases, seeds mock Auth, and deletes that cluster afterward. A fresh cluster isolates cluster-wide roles. The runner ignores inherited PostgreSQL connection settings and uses its own socket. The previous local cluster on port 55432 was stopped and was left untouched. macOS sandboxed shells may deny PostgreSQL shared memory. Run the test command in a local shell with permission to start PostgreSQL.
@@ -32,7 +32,26 @@ The runner starts a fresh socket-only PostgreSQL cluster in a private temporary 
 - Public history showed timestamps and public price changes only. Identical prices, draft items with recorded bids, and archived prices were excluded. The concurrent test held an active bid while reset waited, then raced two resets and an old-cycle bid. One reset committed and the queued bid was rejected even after the new window opened. A fresh request succeeded.
 - `npm run lint` and `npx --no-install tsc --noEmit --incremental false` passed.
 
-### Load measurements
+### Last-minute load measurements
+
+Executed on local macOS with PostgreSQL 17.12 and mock Auth. The hot-item and multi-item bursts started inside the final five seconds. The default 24-client profile finished both bursts 4.36 seconds before close. The 48-client profile finished 3.55 seconds before close. A separate race started in the final second of the same window. Each timed request launched `psql` and opened a Unix socket. Throughput uses the full burst duration, and request latency starts when a worker begins the attempt.
+
+| Clients | Workload | Attempts | Accepted | Expected rejections | Unexpected failures | Attempts/s | Mean | p95 | Max |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 24 | One item | 64 | 1 | 63 below minimum | 0 | 465.2 | 26.5 ms | 58.1 ms | 73.7 ms |
+| 24 | Raises across 128 items | 256 | 256 | 0 | 0 | 514.7 | 45.0 ms | 90.0 ms | 133.0 ms |
+| 24 | Two items after close | 48 | 0 | 48 closed | 0 | 416.0 | 25.2 ms | 42.2 ms | 49.3 ms |
+| 48 | One item | 128 | 1 | 127 below minimum | 0 | 400.2 | 43.1 ms | 106.3 ms | 130.9 ms |
+| 48 | Raises across 256 items | 512 | 512 | 0 | 0 | 455.1 | 92.7 ms | 225.4 ms | 405.8 ms |
+| 48 | Two items after close | 96 | 0 | 96 closed | 0 | 482.9 | 26.3 ms | 48.6 ms | 73.7 ms |
+
+The hot item preserved the first established $1,000 maximum as the winner and closed at $1,000. Each paired item retained both $500 raises, used the first established $500 maximum to break the tie, and closed at $500. The final-second bid remained eligible after its transaction committed past close. An item-lock waiter and a foreign-key-lock waiter each rolled back with `PT410`. One of two concurrent finalizers wrote a single result and matching winner event per sold item. The post-close burst produced no new bids, maxima, or outbid events.
+
+PostgreSQL showed that same-item bids serialize on the item row and that finalization waits for in-flight bid transactions. Pre-close p95 rose in the larger profile, which also doubled the workload. The timings include local process and connection overhead, and the runs do not isolate its share of the latency or establish production capacity. Measure HTTP, connection pooling, and the deployment path separately in an approved isolated environment.
+
+The catalog checks in the same suite passed for anonymous and authenticated callers, denied service-role execution, excluded a draft with recorded activity, matched individual prices, returned `null` for untouched items, and verified that prices reset and reflect new-cycle bids while prior data survives.
+
+### Historical load measurements
 
 The default run used 24 concurrent clients on a local macOS machine. It attempted 320 timed requests after seeding 257 public records. A second profile used 32 clients and 640 timed requests after seeding 513 public records. Each profile ran three additional requests around the deadline.
 
