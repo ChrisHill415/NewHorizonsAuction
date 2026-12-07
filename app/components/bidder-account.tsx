@@ -95,6 +95,11 @@ export function BidderAccount({ mode }: { mode: Mode }) {
         setNotice({ kind: "error", text: authError(error, "We couldn’t complete your request. Check your connection and try again.") });
         return;
       }
+            if (registering && !data.session && data.user?.identities?.length === 0) {
+        setNotice({ kind: "error", text: "An account already uses this email. Please sign in instead." });
+        return;
+      }
+      setEmail("");
       setEmail("");
       setPassword("");
       setConfirmation("");
