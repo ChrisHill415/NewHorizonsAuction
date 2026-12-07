@@ -20,7 +20,7 @@ const order = { id: orderId, item_id: itemId, item_title: item.title, winner_nam
 async function setup(page: Page) {
   const state = {
     items: [{ ...item }], orders: [{ ...order }],
-    bids: [{ id: jobId, item_id: itemId, item_title: item.title, amount: 5000, current_bid: 5000, created_at: new Date().toISOString(), outcome: 'won', order_id: orderId as string | null }],
+    bids: [{ id: jobId, item_id: itemId, item_title: item.title, image_url: null as string | null, amount: 5000, current_bid: 5000, created_at: new Date().toISOString(), outcome: 'won', order_id: orderId as string | null }],
     emails: [{ id: jobId, kind: 'winner', recipient: user.email, item_title: item.title, status: 'failed', delivery_status: null, attempts: 6, last_error: 'Sending failed after several attempts.', created_at: new Date().toISOString() }],
     calls: [] as { path: string; data: Record<string, unknown> }[],
     isAdmin: true,
@@ -39,7 +39,7 @@ async function setup(page: Page) {
     if (path === '/rest/v1/rpc/place_bid') {
       state.calls.push({ path, data: route.request().postDataJSON() });
       state.publicPrice = state.publicPrice === null ? 40 : state.publicPrice + 10;
-      state.bids = [{ id: itemId, item_id: itemId, item_title: item.title,
+      state.bids = [{ id: itemId, item_id: itemId, item_title: item.title, image_url: null,
         amount: Number(route.request().postDataJSON().p_amount) * 100,
         current_bid: state.publicPrice * 100, created_at: new Date().toISOString(),
         outcome: 'leading', order_id: null }];
@@ -168,6 +168,7 @@ test('external sign-in redirects are ignored and organizer access errors do not 
 test('original catalog is preserved and My bids replaces My wins for regular bidders', async ({ page }) => {
   const state = await setup(page);
   state.isAdmin = false;
+  state.bids[0].image_url = '/images/auction-horse.jpeg';
   await signIn(page);
   await expect.poll(() => state.accountChecks).toBeGreaterThan(0);
   await expect(page.getByText('No items yet. Published items will show up here.', { exact: true })).toBeVisible();
@@ -176,6 +177,11 @@ test('original catalog is preserved and My bids replaces My wins for regular bid
   await page.getByRole('link', { name: 'My bids', exact: true }).click();
   await expect(page).toHaveURL('/bids');
   await expect(page.getByRole('heading', { name: 'My bids', exact: true })).toBeVisible();
+  const photo = page.getByRole('img', { name: item.title, exact: true });
+  await expect(photo).toHaveAttribute('src', '/images/auction-horse.jpeg');
+  await expect(photo).toBeVisible();
+  await expect.poll(() => photo.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await expect(photo.locator('..')).toHaveAttribute('href', `/items/${itemId}`);
   await expect(page.getByText('Your maximum bid:', { exact: false })).toContainText('$50.00');
   await expect(page.getByRole('link', { name: 'View winning order' })).toHaveAttribute('href', `/orders/${orderId}`);
 });

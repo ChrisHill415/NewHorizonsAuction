@@ -4,7 +4,15 @@ import { normalizeSupabaseUrl } from '@/supabase-url';
 import { required } from './config';
 
 export function database() {
-  return createClient(normalizeSupabaseUrl(required('NEXT_PUBLIC_SUPABASE_URL')), required('SUPABASE_SERVICE_ROLE_KEY'), {
+  return createDatabase('SUPABASE_SERVICE_ROLE_KEY');
+}
+
+export function catalogDatabase() {
+  return createDatabase('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY');
+}
+
+function createDatabase(keyName: string) {
+  return createClient(normalizeSupabaseUrl(required('NEXT_PUBLIC_SUPABASE_URL')), required(keyName), {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: (url, options) => fetch(url, { ...options, cache: 'no-store' }) },
   });
