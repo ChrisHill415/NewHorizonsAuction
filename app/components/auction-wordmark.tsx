@@ -1,10 +1,6 @@
 export function AuctionWordmark() {
   return (
-    <span className="wordmark">
-      <span className="wordmark-name">New Horizons</span>
-      <span className="wordmark-auction">
-        AUCTION<span className="wordmark-dot" aria-hidden="true">.</span>
-      </span>
-    </span>
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src="/images/audrey-grace-logo.png" alt="Audrey Grace Auction" className="wordmark-logo" />
   );
 }

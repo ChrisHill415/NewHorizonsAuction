@@ -15,7 +15,7 @@ npm install
 
 ### 3. Create environment variables
 
-Create a `.env.local` file in the root of the project:
+Copy `.env.example` to `.env.local` in the root of the project and fill in the shared Supabase project's values:
 
 ```env
 NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
@@ -188,7 +188,11 @@ checks below pass.
 
 10. Review
    [`supabase/migrations/20261202090000_admin_draft_item_deletion.sql`](./supabase/migrations/20261202090000_admin_draft_item_deletion.sql)
-   with the database owner. The proposal relies on the four confirmed,
+   and
+   [`supabase/migrations/20261207080000_admin_published_item_deletion.sql`](./supabase/migrations/20261207080000_admin_published_item_deletion.sql)
+   with the database owner. The first migration adds the approved-admin
+   draft DELETE policy; the second replaces that policy to permit draft and
+   published items. Together they rely on the four confirmed,
    validated NO ACTION foreign keys to `public.items`:
    `auction_internal.notification_events.item_id`,
    `auction_internal.results.item_id`, `public.bidder_max_bids.item_id`, and
@@ -197,13 +201,14 @@ checks below pass.
    are not deletion dependencies of `public.items`. Do not add cross-system
    checks or triggers. The SQL refuses to proceed if the confirmed FKs are
    missing/unvalidated, another FK uses a cascading or set-null action, or
-   existing DELETE policies/triggers need review. It adds approved-admin,
-   draft-only RLS and does not delete related records or photo files.
+   existing DELETE policies/triggers need review. The resulting RLS policy
+   requires approved-admin membership and a draft or published status. Neither
+   migration deletes related records or photo files.
 
-   Applying this SQL grants authenticated DELETE permission, so it enables
-   direct database deletion for approved admins of eligible, unreferenced
-   drafts regardless of the app flags. Do not apply it until the database
-   owner approves the SQL and isolated tests pass.
+   Applying these migrations grants authenticated DELETE permission, so it
+   enables direct database deletion for approved admins of eligible,
+   unreferenced drafts and published items regardless of the app flags. Do not
+   apply them until the database owner approves the SQL and isolated tests pass.
 
 11. Only after schema and policy checks pass, set
    `ADMIN_ITEM_CREATION_ENABLED=true` in the server environment and restart or
@@ -228,9 +233,10 @@ checks below pass.
    `ADMIN_ITEM_DELETION_ENABLED=true` and
    `ADMIN_ITEM_DELETE_DEPENDENCIES_VERIFIED=true`, then restart or redeploy.
    The second flag is the manual review gate; leave both flags unset or
-   `false` until the review and isolated tests pass. Published items must
-   first be moved to draft. The database RLS and NO ACTION foreign keys remain
-   authoritative for direct requests and concurrent references.
+   `false` until the review and isolated tests pass. Draft and published items
+   can be deleted only when there are no dependent records. The database RLS
+   and NO ACTION foreign keys remain authoritative for direct requests and
+   concurrent references.
 
    The deletion migration grants DELETE to `authenticated` and does not
    revoke existing `service_role` privileges. `service_role` is a trusted
@@ -241,10 +247,11 @@ checks below pass.
 
    For executable SQL authorization and FK checks on a disposable database,
    use
-   [`supabase/reviews/auction-draft-delete-isolated-tests.sql`](./supabase/reviews/auction-draft-delete-isolated-tests.sql).
-   It rolls back its fixture writes. It expects at least one existing
-   referenced item per FK table to exercise each FK; otherwise it reports a
-   `SKIP` notice for that table.
+   [`supabase/reviews/auction-item-delete-isolated-tests.sql`](./supabase/reviews/auction-item-delete-isolated-tests.sql).
+   Run it only in the disposable database prepared by
+   [`supabase/reviews/auction-draft-delete-local-setup.sql`](./supabase/reviews/auction-draft-delete-local-setup.sql)
+   after applying both deletion migrations. It creates synthetic fixtures and
+   rolls back its transaction.
 
 
 ### 4. Run the development server
@@ -259,9 +266,9 @@ Open:
 http://localhost:3000
 ```
 
-### 5. Before starting work
+### 5. Before starting new work
 
-Update your local `main` branch:
+Keep current feature work on its branch. For a new task, after saving or committing existing changes, update your local `main` branch:
 
 ```bash
 git checkout main

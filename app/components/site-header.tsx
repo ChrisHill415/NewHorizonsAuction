@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/supabase";
+import { requestApi } from "@/lib/client-api";
 import { AuctionWordmark } from "./auction-wordmark";
 import { useBidderAuth } from "./bidder-auth-provider";
 
@@ -20,6 +21,20 @@ const getServerHydrationSnapshot = () => false;
 export function SiteHeader() {
   const { user, loading, loggingOut, logout } = useBidderAuth();
   const pathname = usePathname();
+  const router = useRouter();
+  const [auctionAdmin, setAuctionAdmin] = useState<User | null>(null);
+  useEffect(() => {
+    if (!user || loading) return;
+    let active = true;
+    void requestApi<{ isAdmin: boolean }>('/api/account', { authenticated: true })
+      .then(result => { if (active) setAuctionAdmin(result.isAdmin ? user : null); })
+      .catch(() => { if (active) setAuctionAdmin(null); });
+    return () => { active = false; };
+  }, [user, loading, pathname]);
+  const fullName = typeof user?.user_metadata.full_name === "string"
+    ? user.user_metadata.full_name.trim()
+    : "";
+  const accountName = fullName || user?.email || "Bidder";
   const isHydrated = useSyncExternalStore(
     subscribeToHydration,
     getClientHydrationSnapshot,
@@ -78,7 +93,7 @@ export function SiteHeader() {
   return (
     <header className="site-header">
       <div className="site-header-inner">
-        <Link href="/" className="brand" aria-label="New Horizons Auction home">
+        <Link href="/" className="brand" aria-label="Audrey Grace Auction home">
           <AuctionWordmark />
         </Link>
         <nav aria-label="Account navigation">
@@ -87,12 +102,31 @@ export function SiteHeader() {
             className="nav-link"
             aria-current={pathname === "/" ? "page" : undefined}
           >
-            Catalog
+            Home
+          </Link>
+          <Link
+            href="/about"
+            className="nav-link"
+            aria-current={pathname === "/about" ? "page" : undefined}
+          >
+            About the Auction
+          </Link>
+          <Link
+            href="/auctions"
+            className="nav-link"
+            aria-current={
+              pathname === "/auctions" || pathname.startsWith("/items/") ? "page" : undefined
+            }
+          >
+            Auctions
           </Link>
           {!isHydrated || loading ? (
             <span className="nav-status">Checking session…</span>
           ) : user ? (
             <>
+              <Link href="/bids" className="nav-link" aria-current={pathname === '/bids' ? 'page' : undefined}>My bids</Link>
+              <Link href="/profile" className="nav-link" aria-current={pathname === '/profile' ? 'page' : undefined}>Profile</Link>
+              {auctionAdmin === user && <Link href="/admin" className="nav-link" aria-current={pathname === '/admin' ? 'page' : undefined}>Manage auction</Link>}
               {isVerifiedAdmin && (
                 <>
                   <Link
@@ -133,13 +167,27 @@ export function SiteHeader() {
                   </Link>
                 </>
               )}
+              <span className="nav-identity" title={user.email}>
+                <span className="nav-identity-label">Signed in as</span>
+                <span className="nav-identity-name">{accountName}</span>
+              </span>
               <button
                 type="button"
                 className="nav-link nav-button"
-                onClick={() => {
+                onClick={async () => {
                   setMembershipCheck(null);
-                  void logout();
+                  setAuctionAdmin(null);
+                  await logout();
+
+                  const result = await supabase?.auth.getSession();
+                  if (
+  (pathname === "/bids" || pathname === "/profile") &&
+  !result?.data.session
+) {
+  router.replace("/login");
+}
                 }}
+                 
                 disabled={loggingOut}
               >
                 {loggingOut ? "Signing out…" : "Log out"}

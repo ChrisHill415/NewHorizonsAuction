@@ -1,4 +1,4 @@
-export const ITEM_CATEGORIES = ["Other item", "Stallion breeding"] as const;
+export const ITEM_CATEGORIES = ["Stallion breeding", "Saddle", "Tack & Gear", "Other item"] as const;
 
 export type ItemCategory = (typeof ITEM_CATEGORIES)[number];
 
