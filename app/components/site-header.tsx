@@ -147,6 +147,24 @@ export function SiteHeader() {
                   >
                     New item
                   </Link>
+                  <Link
+                    href="/admin/auction-settings"
+                    className="nav-link"
+                    aria-current={
+                      pathname === "/admin/auction-settings" ? "page" : undefined
+                    }
+                  >
+                    Auction settings
+                  </Link>
+                  <Link
+                    href="/admin/auction-results"
+                    className="nav-link"
+                    aria-current={
+                      pathname === "/admin/auction-results" ? "page" : undefined
+                    }
+                  >
+                    Auction results
+                  </Link>
                 </>
               )}
               <span className="nav-identity" title={user.email}>
