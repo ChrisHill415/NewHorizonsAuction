@@ -4,6 +4,7 @@
 \ir ../migrations/20261129120000_proxy_bidding.sql
 \ir ../migrations/20261130120000_auction_lifecycle_schema.sql
 \ir ../migrations/20261130121000_auction_lifecycle_functions.sql
+\ir ../migrations/20261206120000_catalog_prices.sql
 
 begin;
 
@@ -30,6 +31,20 @@ $$;
 \set item '00000000-0000-0000-0000-000000000411'
 \set hidden_item '00000000-0000-0000-0000-000000000412'
 \set empty_item '00000000-0000-0000-0000-000000000413'
+
+set local role anon;
+select pg_temp.assert_true(not exists (select from public.get_catalog_prices()),
+  'An empty catalog must return no rows');
+reset role;
+
+select pg_temp.assert_true(
+  not exists (
+    select from pg_proc as procedure
+    cross join lateral aclexplode(procedure.proacl) as acl
+    where procedure.oid = 'public.get_catalog_prices()'::regprocedure
+      and acl.grantee = 0 and acl.privilege_type = 'EXECUTE'
+  ), 'PUBLIC must have no catalog price execute grant'
+);
 
 insert into auth.users values (:'bidder_a'), (:'bidder_b'), (:'admin_id');
 insert into public.approved_admins values (:'admin_id');
@@ -60,6 +75,8 @@ set local role service_role;
 select pg_temp.expect_error(:'reset_command', '42501', 'permission denied for function reset_auction');
 select pg_temp.expect_error(format('select * from public.get_bid_history(%L)', :'item'),
   '42501', 'permission denied for function get_bid_history');
+select pg_temp.expect_error('select * from public.get_catalog_prices()',
+  '42501', 'permission denied for function get_catalog_prices');
 reset role;
 
 set local role authenticated;
@@ -94,6 +111,16 @@ update public.items set status = 'draft' where id = :'hidden_item';
 
 set local role anon;
 select pg_temp.assert_true(
+  (select jsonb_object_agg(price.item_id, to_jsonb(price)) from public.get_catalog_prices() as price)
+    = jsonb_build_object(
+      :'item', jsonb_build_object('item_id', :'item', 'highest_bid', 310),
+      :'empty_item', jsonb_build_object('item_id', :'empty_item', 'highest_bid', null)
+    ) and (select count(*) = 2 from public.get_catalog_prices()),
+  'Anonymous catalog rows must contain only published item IDs and their public prices'
+);
+select pg_temp.expect_error('select * from public.bids', '42501', 'permission denied for table bids');
+select pg_temp.expect_error('select * from public.bidder_max_bids', '42501', 'permission denied for table bidder_max_bids');
+select pg_temp.assert_true(
   array(select amount from public.get_bid_history(:'item')) = array[310, 160, 100]::numeric[],
   'History should include only public changes, newest first'
 );
@@ -113,6 +140,14 @@ reset role;
 
 set local role authenticated;
 select pg_temp.assert_true(
+  (select count(*) = 2 from public.get_catalog_prices())
+    and not exists (
+      select from public.get_catalog_prices() as catalog
+      left join lateral public.get_bid_price(catalog.item_id) as single on true
+      where single.highest_bid is distinct from catalog.highest_bid
+    ), 'Signed-in catalog prices must match the individual RPC, including nulls'
+);
+select pg_temp.assert_true(
   (select jsonb_agg(to_jsonb(history) - 'amount' - 'created_at')
      from public.get_bid_history(:'item') as history) = '[{}, {}, {}]'::jsonb,
   'Signed-in bidders must see only amounts and timestamps'
@@ -123,6 +158,7 @@ select pg_temp.expect_error('select * from auction_internal.auction_cycles',
   '42501', 'permission denied for schema auction_internal');
 reset role;
 \echo PASS: Public history deduplicates unchanged prices and hides draft, identity, and maximum data
+\echo PASS: Catalog prices match individual prices and expose only published IDs and public prices to API callers
 
 update public.auction_settings set ends_at = clock_timestamp();
 set local role authenticated;
@@ -131,6 +167,10 @@ select pg_temp.expect_error(:'reset_command', 'PT409', 'Only a finalized auction
 reset role;
 
 select pg_temp.assert_true(auction_internal.finalize_auction(), 'First auction should finalize');
+select pg_temp.assert_true(
+  (select highest_bid from public.get_catalog_prices() where item_id = :'item') = 310,
+  'The active cycle prices must remain visible after finalization'
+);
 select starts_at as first_start, ends_at as first_end, finalized_at as first_finalized
 from public.get_auction_window() \gset
 
@@ -196,6 +236,10 @@ select pg_temp.assert_true(
     and exists (select from public.get_bid_price(:'item') where highest_bid is null),
   'Reset must expose only the new schedule and an empty item price and history'
 );
+select pg_temp.assert_true(
+  (select count(*) = 2 and count(highest_bid) = 0 from public.get_catalog_prices()),
+  'Reset must retain published listings and clear all archived catalog prices'
+);
 reset role;
 
 select pg_temp.assert_true(
@@ -225,6 +269,10 @@ select public.place_bid(:'item', 200);
 select pg_temp.assert_true(
   array(select amount from public.get_bid_history(:'item')) = array[170, 100]::numeric[],
   'Second cycle must start at the original minimum and calculate fresh proxy prices'
+);
+select pg_temp.assert_true(
+  (select highest_bid from public.get_catalog_prices() where item_id = :'item') = 170,
+  'Catalog price must reflect new-cycle bids even when the archived price is higher'
 );
 reset role;
 update public.auction_settings set ends_at = clock_timestamp();
