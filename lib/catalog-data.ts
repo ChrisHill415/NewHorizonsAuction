@@ -1,4 +1,5 @@
 // Server-side catalog data shared by the Home and Auctions pages.
+import type { CatalogPriceRow } from "@/lib/fundraising";
 import { normalizeSupabaseUrl } from "@/supabase-url";
 import { catalogItemPhotoUrl } from "@/item-photos";
 
@@ -54,12 +55,9 @@ export async function getItems(): Promise<Item[]> {
   return response.json();
 }
 
-// Current bid for every item in ONE request, used for the first page load
-// and for sorting. Needs Alex to add the get_catalog_prices() function.
-// Until then this returns an empty map; live prices still fill in from the
-// browser right after the page loads.
-export async function getCurrentBids(): Promise<Map<string, number>> {
-  const bids = new Map<string, number>();
+// Every item's price in ONE request (Alex's get_catalog_prices).
+// Returns null if it's unavailable, so a failed request never looks like "$0 raised".
+export async function getCatalogPrices(): Promise<CatalogPriceRow[] | null> {
   try {
     const { base, key } = supabaseConfig();
     const response = await fetch(`${base}/rest/v1/rpc/get_catalog_prices`, {
@@ -68,13 +66,18 @@ export async function getCurrentBids(): Promise<Map<string, number>> {
       body: "{}",
       cache: "no-store",
     });
-    if (!response.ok) return bids;
-    const rows = (await response.json()) as { item_id: string; highest_bid: number | null }[];
-    for (const row of rows) {
-      if (row.highest_bid !== null) bids.set(row.item_id, Number(row.highest_bid));
-    }
+    if (!response.ok) return null;
+    return (await response.json()) as CatalogPriceRow[];
   } catch {
-    // Fall back to minimum bids.
+    return null;
+  }
+}
+
+/** Current bid by item ID. Items with no bids are left out. */
+export async function getCurrentBids(): Promise<Map<string, number>> {
+  const bids = new Map<string, number>();
+  for (const row of (await getCatalogPrices()) ?? []) {
+    if (row.highest_bid !== null) bids.set(row.item_id, Number(row.highest_bid));
   }
   return bids;
 }
