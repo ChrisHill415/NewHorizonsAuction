@@ -5,10 +5,13 @@ import {
   firstPhoto,
   formatEasternLong,
   getAuctionWindow,
+  getCatalogPrices,
   getCurrentBids,
   getItems,
 } from "@/lib/catalog-data";
 import { CatalogLive, ItemCard, WhyBand } from "@/app/components/catalog-item-card";
+import { FundraisingProgress } from "@/app/components/fundraising-progress";
+import { totalCurrentBids } from "@/lib/fundraising";
 
 const button =
   "px-8 py-3 text-xs font-semibold uppercase tracking-[0.2em] transition-colors";
@@ -59,6 +62,16 @@ function HeroView({ photo, dates }: { photo?: string; dates: string }) {
   );
 }
 
+/* ---------- Fundraising total ---------- */
+
+async function Fundraising() {
+  await connection();
+  const prices = await getCatalogPrices();
+  // No bar is better than a wrong $0 when prices can't be read.
+  if (!prices) return null;
+  return <FundraisingProgress initialTotal={totalCurrentBids(prices)} />;
+}
+
 /* ---------- Featured items: the newest three ---------- */
 
 async function Featured() {
@@ -96,6 +109,11 @@ export default function Home() {
     <main className="mx-auto min-h-screen max-w-[1280px] bg-white">
       <Suspense fallback={<HeroView dates="" />}>
         <Hero />
+      </Suspense>
+
+      {/* To hide the total from bidders, remove this block. */}
+      <Suspense fallback={null}>
+        <Fundraising />
       </Suspense>
 
       {/* Welcome */}
