@@ -28,6 +28,9 @@ async function setup(page: Page) {
     accountCheckFails: false,
     publicPrice: null as number | null,
     phase: 'open',
+    // Set to make another bidder hold the lead after place_bid.
+    rival: null as { price: number } | null,
+    bidError: null as string | null,
   };
   await page.route('http://127.0.0.1:3101/**', route => {
     const path = new URL(route.request().url()).pathname;
@@ -38,11 +41,12 @@ async function setup(page: Page) {
     }] });
     if (path === '/rest/v1/rpc/place_bid') {
       state.calls.push({ path, data: route.request().postDataJSON() });
-      state.publicPrice = state.publicPrice === null ? 40 : state.publicPrice + 10;
+      if (state.bidError) return route.fulfill({ status: 400, json: { code: '22023', message: state.bidError } });
+      state.publicPrice = state.rival ? state.rival.price : state.publicPrice === null ? 40 : state.publicPrice + 10;
       state.bids = [{ id: itemId, item_id: itemId, item_title: item.title, image_url: null,
         amount: Number(route.request().postDataJSON().p_amount) * 100,
         current_bid: state.publicPrice * 100, created_at: new Date().toISOString(),
-        outcome: 'leading', order_id: null }];
+        outcome: state.rival ? 'outbid' : 'leading', order_id: null }];
       return route.fulfill({ json: jobId });
     }
     if (path === '/rest/v1/approved_admins') return route.fulfill({ json: [] });
@@ -105,7 +109,59 @@ test('outbid item links resume after sign-in, submit proxy maximums in dollars, 
   await expect(page.getByText('You are leading on this item.', { exact: true })).toBeVisible();
 });
 
-test('winner links require sign-in and explain deferred payment setup', async ({ page }) => {
+test.describe('tied and losing bids on a phone', () => {
+  test.use({ viewport: { width: 375, height: 667 } });
+
+  async function open(page: Page) {
+    const state = await setup(page);
+    state.bids = [];
+    state.publicPrice = 1000;
+    await signIn(page, `/items/${itemId}`);
+    await expect(page.getByLabel('Maximum bid (USD)')).toBeVisible();
+    const bid = async (amount: string) => {
+      await page.getByLabel('Maximum bid (USD)').fill(amount);
+      await page.getByRole('button', { name: 'Place bid' }).click();
+    };
+    return { state, bid, popup: page.getByRole('dialog') };
+  }
+
+  test('tying another maximum opens the pop up with the tied amount', async ({ page }) => {
+    const { state, bid, popup } = await open(page);
+    state.rival = { price: 1500 };
+    await bid('1500');
+    await expect(popup).toContainText('You must beat $1,500 to be the winning bidder.');
+    await expect(popup).toContainText('The lowest amount you can enter now is $1,510.');
+    await expect(popup).toBeInViewport({ ratio: 1 });
+    await popup.getByRole('button', { name: 'OK' }).click();
+    await expect(popup).toHaveCount(0);
+    await expect(page.getByLabel('Maximum bid (USD)')).toBeFocused();
+    await expect(page.getByText('You must beat $1,500 to be the winning bidder.')).toBeVisible();
+  });
+
+  test('typing exactly the current price opens the pop up without sending a bid', async ({ page }) => {
+    const { state, bid, popup } = await open(page);
+    await bid('1000');
+    await expect(popup).toContainText('You must beat $1,000 to be the winning bidder.');
+    expect(state.calls).toEqual([]);
+  });
+
+  test('someone reaching the same price a moment earlier opens the pop up', async ({ page }) => {
+    const { state, bid, popup } = await open(page);
+    state.bidError = 'Bid must be at least 1210.50';
+    await bid('1200.50');
+    await expect(popup).toContainText('You must beat $1,200.50 to be the winning bidder.');
+  });
+
+  test('a higher rival maximum says you are outbid, with no pop up', async ({ page }) => {
+    const { state, bid, popup } = await open(page);
+    state.rival = { price: 1510 };
+    await bid('1500');
+    await expect(page.getByText("another bidder's maximum is higher", { exact: false })).toContainText('The current bid is $1,510.00.');
+    await expect(popup).toHaveCount(0);
+  });
+});
+
+test('winner links require sign-in and explain the card and check options', async ({ page }) => {
   await setup(page);
   await page.goto(`/orders/${orderId}`);
   await page.getByRole('link', { name: 'Sign in to view your order' }).click();
@@ -114,7 +170,8 @@ test('winner links require sign-in and explain deferred payment setup', async ({
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(`/orders/${orderId}`);
   await expect(page.getByText('Winning amount:')).toContainText('$50.00');
-  await expect(page.getByText('Payment instructions are pending.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Mail a check' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Pay by card' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open payment link' })).toHaveCount(0);
 });
 

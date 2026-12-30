@@ -20,6 +20,12 @@ type AuctionWindow = {
 const usd = (n: number) =>
   n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 
+// "$1,500" for whole dollars, "$1,500.50" when there are cents
+const usdShort = (n: number) => usd(n).replace(/\.00$/, "");
+
+// Jane's wording for a tied bid.
+const tieMessage = (n: number) => `You must beat ${usdShort(n)} to be the winning bidder.`;
+
 // e.g. "Sun, Dec 13, 5:00 PM EST"
 const eastern = (ms: number) =>
   new Intl.DateTimeFormat("en-US", {
@@ -60,7 +66,7 @@ export function ItemBidBox(props: Props) {
 
 function BidBoxInner({ itemId, minimumBid, bidIncrement }: Props) {
   const { user, loading } = useBidderAuth();
-  const { reload: reloadMyBids } = useMyBids();
+  const { bids: myBids, reload: reloadMyBids } = useMyBids();
 
   const [loaded, setLoaded] = useState(false);
   const [highestBid, setHighestBid] = useState<number | null>(null);
@@ -72,6 +78,9 @@ function BidBoxInner({ itemId, minimumBid, bidIncrement }: Props) {
   const [amount, setAmount] = useState("");
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const [tiedAt, setTiedAt] = useState<number | null>(null); // opens the tie pop up
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const lastPrice = useRef<number | null>(null);
 
@@ -154,6 +163,12 @@ function BidBoxInner({ itemId, minimumBid, bidIncrement }: Props) {
     lastPhase.current = phase;
   }, [phase, auction, refresh]);
 
+  // Pop up for a tied bid. The same words stay on the page after it closes.
+  function showTie(price: number) {
+    setTiedAt(price);
+    setMessage({ ok: false, text: tieMessage(price) });
+  }
+
   async function placeBid(e: React.FormEvent) {
     e.preventDefault();
     if (pending) return;
@@ -163,6 +178,8 @@ function BidBoxInner({ itemId, minimumBid, bidIncrement }: Props) {
       return setMessage({ ok: false, text: "Enter a dollar amount, like 250 or 250.50." });
     }
     const dollars = Number(text);
+    // Typed exactly the current price, and someone else holds it.
+    if (dollars === highestBid && myBids[itemId]?.outcome !== "leading") return showTie(dollars);
     if (dollars < nextMin) {
       return setMessage({ ok: false, text: `Your bid must be at least ${usd(nextMin)}.` });
     }
@@ -173,16 +190,20 @@ function BidBoxInner({ itemId, minimumBid, bidIncrement }: Props) {
       p_item_id: itemId,
       p_amount: dollars,
     });
-    setPending(false);
 
     if (error) {
+      setPending(false);
       const m = error.message ?? "";
       const min = m.match(/at least\s+\$?([\d.,]+)/i);
-      setMessage({
+      // Someone else reached this exact price a moment earlier.
+      const required = min ? Number(min[1].replace(/,/g, "")) : null;
+      if (required !== null && Math.round((required - dollars) * 100) === Math.round(bidIncrement * 100)) {
+        showTie(dollars);
+      } else setMessage({
         ok: false,
         text:
           error.code === "42501" ? "Please sign in to place a bid."
-          : min ? `Someone just bid. Your bid must be at least ${usd(Number(min[1].replace(/,/g, "")))}.`
+          : required !== null ? `Someone just bid. Your bid must be at least ${usd(required)}.`
           : /previous maximum/i.test(m) ? "Enter a maximum higher than your last one."
           : /closed/i.test(m) ? "Bidding has closed."
           : /not started/i.test(m) ? "Bidding hasn't opened yet."
@@ -194,11 +215,26 @@ function BidBoxInner({ itemId, minimumBid, bidIncrement }: Props) {
       // Nudge delivery now; scheduled processing also handles retries/closing.
       void requestApi('/api/notifications/process', { method: 'POST', authenticated: true }).catch(() => {});
       setAmount("");
-      setMessage({
-        ok: true,
-        text: `Maximum of ${usd(dollars)} submitted. We'll bid for you only as needed to keep you on top.`,
-      });
-      reloadMyBids(); // show the new maximum right away
+      // The bid was accepted, but it may not be winning: ask where we stand.
+      const mine = (await reloadMyBids())?.[itemId];
+      setPending(false);
+      if (!mine) {
+        setMessage({ ok: true, text: `Maximum of ${usd(dollars)} submitted. Check My bids to see if you are winning.` });
+      } else if (mine.outcome !== "outbid") {
+        setMessage({
+          ok: true,
+          text: `Maximum of ${usd(dollars)} submitted. We'll bid for you only as needed to keep you on top.`,
+        });
+      } else if (mine.currentCents === mine.maxCents) {
+        // Behind, with the price exactly at our maximum: an earlier bidder has
+        // the same maximum. If theirs were higher, the price would be too.
+        showTie(mine.currentCents / 100);
+      } else {
+        setMessage({
+          ok: false,
+          text: `Your maximum of ${usd(dollars)} was submitted, but another bidder's maximum is higher. The current bid is ${usd(mine.currentCents / 100)}.`,
+        });
+      }
     }
     void refresh();
   }
@@ -251,10 +287,12 @@ function BidBoxInner({ itemId, minimumBid, bidIncrement }: Props) {
           <label htmlFor={`max-bid-${itemId}`}>
             Maximum bid (USD)
             <span className="block text-sm font-normal text-slate-500">
-              Enter {usd(nextMin)} or more. Bids go up by {usd(bidIncrement)}.
+              Enter {usd(nextMin)} or more. Bids go up by {usd(bidIncrement)}. We bid only as much as needed to keep you
+              in the lead, never more than your maximum.
             </span>
           </label>
           <input
+            ref={inputRef}
             id={`max-bid-${itemId}`}
             inputMode="decimal"
             autoComplete="off"
@@ -266,6 +304,7 @@ function BidBoxInner({ itemId, minimumBid, bidIncrement }: Props) {
           <button className="auction-button" disabled={pending}>
             {pending ? "Placing bid…" : "Place bid"}
           </button>
+          <Link href="/#how-to-bid" className="text-sm">How bidding works</Link>
         </form>
       )}
 
@@ -277,7 +316,40 @@ function BidBoxInner({ itemId, minimumBid, bidIncrement }: Props) {
           {message.text}
         </p>
       )}
+
+      {tiedAt !== null && (
+        <TiePopup
+          price={tiedAt}
+          nextBid={(Math.round(tiedAt * 100) + Math.round(bidIncrement * 100)) / 100}
+          onClose={() => {
+            setTiedAt(null);
+            inputRef.current?.focus();
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+function TiePopup({ price, nextBid, onClose }: { price: number; nextBid: number; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => ref.current?.showModal(), []);
+
+  return (
+    <dialog
+      ref={ref}
+      onClose={onClose}
+      aria-labelledby="tie-title"
+      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl bg-white p-6 text-center text-[#14213d] shadow-xl backdrop:bg-black/60"
+    >
+      <h2 id="tie-title" className="text-xl font-bold leading-snug">{tieMessage(price)}</h2>
+      <p className="mt-3 text-slate-600">
+        Another bidder reached {usdShort(price)} first. The lowest amount you can enter now is {usdShort(nextBid)}.
+      </p>
+      <button type="button" className="auction-button mt-5 w-full" onClick={() => ref.current?.close()}>
+        OK
+      </button>
+    </dialog>
   );
 }
 

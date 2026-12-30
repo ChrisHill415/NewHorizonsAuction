@@ -6,6 +6,7 @@ import { money, type BidHistory } from '@/lib/auction';
 import { messageOf, requestApi } from '@/lib/client-api';
 import { useBidderAuth } from './bidder-auth-provider';
 import { catalogItemPhotoUrl } from '@/item-photos';
+import { HowToPay } from './how-to-pay';
 
 export function MyBids() {
   const { user, loading } = useBidderAuth();
@@ -29,6 +30,7 @@ export function MyBids() {
       {error && <p className="auction-alert" role="alert">{error} <button onClick={() => void load()}>Try again</button></p>}
       {!bids && !error && <p role="status">Loading your bids…</p>}
       {bids?.length === 0 && <p>You haven’t placed any bids yet. <Link href="/auctions">Browse the auction</Link></p>}
+      {bids?.some(bid => bid.outcome === 'won') && <div className="mb-6"><HowToPay heading="You won! How to pay" /></div>}
       <div className="auction-grid">{bids?.map(bid => <article className="auction-card" key={bid.id}>
         {bid.image_url && <Link href={`/items/${bid.item_id}`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}

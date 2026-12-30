@@ -11,6 +11,7 @@ import {
 } from "@/lib/catalog-data";
 import { CatalogLive, ItemCard, WhyBand } from "@/app/components/catalog-item-card";
 import { FundraisingProgress } from "@/app/components/fundraising-progress";
+import { HowToBid } from "@/app/components/how-to-bid";
 import { totalCurrentBids } from "@/lib/fundraising";
 
 const button =
@@ -133,48 +134,7 @@ export default function Home() {
         <Featured />
       </Suspense>
 
-      {/* How to bid */}
-      <section className="px-6 py-20">
-        <h2 className="text-center text-4xl font-light text-[#050505]">How to Bid</h2>
-        <p className="mt-3 text-center text-xs font-semibold uppercase tracking-[0.3em] text-slate-400">
-          Create an account | Bidding 101
-        </p>
-        <div className="mx-auto mt-10 grid max-w-5xl gap-6 md:grid-cols-2">
-          <div className="border border-slate-200 p-8 shadow-sm">
-            <h3 className="text-center text-sm font-semibold uppercase tracking-[0.15em] text-[#050505]">Create an Account</h3>
-            <p className="mt-4 text-sm leading-relaxed text-slate-600">
-              All users must register for a new account in order to bid in the Audrey Grace Auction. To do so click on the <strong>Register</strong> tab and set up a new account. This should not take more than a few minutes to do but we recommend you do this in advance of the auction for you are ready to bid.
-            </p>
-            <div className="mt-6 text-center">
-              <Link href="/register" className={`${button} inline-block bg-[#050505] text-white! hover:bg-[#14213d]`}>
-                Register
-              </Link>
-            </div>
-          </div>
-          <div className="border border-slate-200 p-8 shadow-sm">
-            <h3 className="text-center text-sm font-semibold uppercase tracking-[0.15em] text-[#050505]">Bidding 101</h3>
-            <ul className="mt-4 space-y-3 text-sm leading-relaxed text-slate-600">
-              <li>In order to bid on any item you must be logged in to your account. Do so under the <strong>Register</strong> page. </li>
-              <li>
-                Every item has a minimum starting bid as well as set bidding increments. In order to bid, once logged in simply enter your bid, and confirm the bid. Please be sure to refresh the browser often and each item have a refresh icon on the page so you can be sure you are seeing the most current bidding status. 
-              </li>
-              <li>This auction has proxy bidding enabled. This allows you to set a maximum you wish to pay for an item no have the system bid for you.  The system will bid only in the set increments if there is a valid registered bid placed against you. <strong>YOU WILL NOT PAY MORE FOR USING PROXY BIDDING.</strong> This simply allows you to avoid the stress of last minute bidding should you prefer.</li>
-              <li>All auctions will automatically close.</li>
-            </ul>
-          </div>
-        </div>
-
-        {/* Contact for bidding problems */}
-        <div className="mt-12 text-center">
-          <p className="text-lg text-slate-600">If you have any issues please contact us at:</p>
-          <a
-            href="mailto:Info@audreygraceauction.com"
-            className="mt-4 inline-block text-lg font-semibold text-slate-700 underline hover:text-[#050505]"
-          >
-            Info@audreygraceauction.com
-          </a>
-        </div>
-      </section>
+      <HowToBid />
 
       <WhyBand />
     </main>
