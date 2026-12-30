@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { HowToPay } from "./how-to-pay";
+import { HowToVideos } from "./how-to-videos";
 
 const button =
   "inline-block bg-[#050505] px-8 py-3 text-xs font-semibold uppercase tracking-[0.2em] text-white! transition-colors hover:bg-[#14213d]";
@@ -95,6 +96,11 @@ export function HowToBid() {
         </div>
 
         <HowToPay heading="5. If you win, how to pay" />
+
+        <div id="videos" className={`scroll-mt-6 ${card}`}>
+          <h3 className={`mb-6 ${cardTitle}`}>Watch how it works</h3>
+          <HowToVideos />
+        </div>
       </div>
 
       <div className="mt-12 text-center">
