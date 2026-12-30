@@ -1,7 +1,7 @@
 // Fundraising progress bar settings and math.
 
-/** The auction's goal in dollars. $70,000 is a TEST goal until Jane confirms the real one. */
-export const FUNDRAISING_GOAL = 70_000;
+/** The auction's goal in dollars. $50,000 is a TEST goal until Jane confirms the real one. */
+export const FUNDRAISING_GOAL = 50_000;
 
 export type CatalogPriceRow = { item_id: string; highest_bid: number | string | null };
 
