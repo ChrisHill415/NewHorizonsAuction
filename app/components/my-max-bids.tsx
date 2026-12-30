@@ -4,20 +4,22 @@
 // Uses Chris's /api/bids route, which checks the bidder's sign-in on the
 // server and only ever returns that bidder's own maximums.
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import Link from "next/link";
 import type { BidHistory } from "@/lib/auction";
 import { requestApi } from "@/lib/client-api";
 import { useBidderAuth } from "./bidder-auth-provider";
 
 const POLL_MS = 15000;
 
-type MyBid = { maxCents: number; outcome: BidHistory["outcome"] };
+type MyBid = { maxCents: number; currentCents: number; outcome: BidHistory["outcome"] };
 
 type MyBidsValue = {
   bids: Record<string, MyBid>; // keyed by item ID
-  reload: () => void;
+  /** Fetches the latest bids and returns them, or null if they are unavailable. */
+  reload: () => Promise<Record<string, MyBid> | null>;
 };
 
-const MyBidsContext = createContext<MyBidsValue>({ bids: {}, reload: () => {} });
+const MyBidsContext = createContext<MyBidsValue>({ bids: {}, reload: async () => null });
 
 export function MyBidsProvider({ children }: { children: React.ReactNode }) {
   const { user } = useBidderAuth();
@@ -25,28 +27,32 @@ export function MyBidsProvider({ children }: { children: React.ReactNode }) {
   const [snapshot, setSnapshot] = useState<{ userId: string; bids: Record<string, MyBid> } | null>(null);
 
   const reload = useCallback(() => {
-    if (!userId) return;
-    requestApi<{ bids: BidHistory[] }>("/api/bids", { authenticated: true })
+    if (!userId) return Promise.resolve(null);
+    return requestApi<{ bids: BidHistory[] }>("/api/bids", { authenticated: true })
       .then(({ bids }) => {
         const byItem: Record<string, MyBid> = {};
         for (const bid of bids) {
-          byItem[bid.item_id] = { maxCents: Number(bid.amount), outcome: bid.outcome };
+          byItem[bid.item_id] = {
+            maxCents: Number(bid.amount),
+            currentCents: Number(bid.current_bid),
+            outcome: bid.outcome,
+          };
         }
         setSnapshot({ userId, bids: byItem });
+        return byItem;
       })
-      .catch(() => {
-        // Not signed in anymore, or My Bids is unavailable: just show nothing.
-      });
+      // Not signed in anymore, or My Bids is unavailable: just show nothing.
+      .catch(() => null);
   }, [userId]);
 
   useEffect(() => {
     if (!userId) return;
-    reload();
+    void reload();
     const poll = setInterval(() => {
-      if (document.visibilityState === "visible") reload();
+      if (document.visibilityState === "visible") void reload();
     }, POLL_MS);
     const onReturn = () => {
-      if (document.visibilityState === "visible") reload();
+      if (document.visibilityState === "visible") void reload();
     };
     document.addEventListener("visibilitychange", onReturn);
     return () => {
@@ -86,6 +92,9 @@ export function MyMaxBid({ itemId }: { itemId: string }) {
         Your maximum bid: <strong className="text-[#14213d]">{money(mine.maxCents)}</strong>
       </p>
       <p className={`text-sm font-semibold ${status.className}`}>{status.text}</p>
+      {mine.outcome === "won" && (
+        <p className="text-sm"><Link href="/bids#how-to-pay">See how to pay</Link></p>
+      )}
       <p className="mt-1 text-xs text-slate-500">Only you can see your maximum.</p>
     </div>
   );

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { money, type AuctionOrder } from '@/lib/auction';
 import { messageOf, requestApi } from '@/lib/client-api';
 import { useBidderAuth } from './bidder-auth-provider';
+import { HowToPay } from './how-to-pay';
 
 export function AuctionOrders({ detail = false }: { detail?: boolean }) {
   const { user, loading } = useBidderAuth();
@@ -27,7 +28,7 @@ export function AuctionOrders({ detail = false }: { detail?: boolean }) {
   const shown = detail ? orders.filter(order => order.id === params.id) : orders;
   return <main className="auction-shell">
     <h1>{detail ? 'Your winning item' : 'Your winning items'}</h1>
-    <p>Sign in with the email address you used to bid. Payment instructions will appear on your order.</p>
+    <p>Sign in with the email address you used to bid. Each order shows how to pay.</p>
     {loading ? <p role="status">Checking your session…</p> : !user ?
       <Link className="auction-button" href={`/login?next=${detail ? `/orders/${params.id}` : '/orders'}`}>Sign in to view your order</Link> : <>
         {error && <p className="auction-alert" role="alert">{error} <button onClick={() => void load()}>Refresh</button></p>}
@@ -38,7 +39,7 @@ export function AuctionOrders({ detail = false }: { detail?: boolean }) {
           <p>Winning amount: <strong>{money(order.amount)}</strong></p>
 
           {order.status === 'paid' ? <p className="auction-success" role="status">Paid — thank you! The organizer will arrange pickup or delivery.</p> : <>
-            <p className="auction-description">{order.payment_instructions || 'Payment instructions are pending. The organizer will update this page and email you when they are ready.'}</p>
+            {order.payment_instructions ? <p className="auction-description">{order.payment_instructions}</p> : <HowToPay />}
             {order.payment_url && <a className="auction-button" href={order.payment_url} target="_blank" rel="noopener noreferrer">Open payment link</a>}
             <p>After paying, allow time for the organizer to confirm receipt.</p>
           </>}
